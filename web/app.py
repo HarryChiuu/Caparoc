@@ -601,6 +601,22 @@ async def api_reprobe_nominal():
             "readonly_modules": sorted(backend._nominal_readonly_modules)}
 
 
+# uvicorn.Server 實例，由直接執行入口設定。用 should_exit 而非 os.kill(SIGINT)——
+# 後者在 Windows 上等同 TerminateProcess，lifespan 的 shutdown 段（斷線設備）
+# 完全不會執行，CIP session 無法正常關閉。
+_UVICORN_SERVER = None
+
+
+def _request_server_exit():
+    """跨平台優雅關閉：設定 should_exit 讓 uvicorn 走完 lifespan shutdown。"""
+    if _UVICORN_SERVER is not None:
+        _UVICORN_SERVER.should_exit = True
+    else:
+        # 理論上不會發生（僅在直接執行入口未設定 _UVICORN_SERVER 時，例如
+        # 被其他 ASGI 伺服器掛載執行），保留硬殺作為最後手段。
+        os.kill(os.getpid(), signal.SIGINT)
+
+
 @app.post("/api/shutdown")
 async def api_shutdown():
     """優雅關閉伺服器（斷線設備 + 停止程序）。"""
@@ -608,7 +624,7 @@ async def api_shutdown():
 
     async def _do_shutdown():
         await asyncio.sleep(0.3)  # 讓 HTTP 回應先送出
-        os.kill(os.getpid(), signal.SIGINT)
+        _request_server_exit()
 
     asyncio.create_task(_do_shutdown())
     return {"success": True}
@@ -1241,7 +1257,7 @@ async def _ws_idle_shutdown():
     _WEB_LOGGER.log(_SYSTEM_LEVEL,
                     f"前端已離線 {_WS_IDLE_TIMEOUT:.0f} 秒，伺服器自動關閉",
                     extra={'log_module': 'WEB'})
-    os.kill(os.getpid(), signal.SIGINT)
+    _request_server_exit()
 
 
 @app.websocket("/ws/status")
@@ -1344,4 +1360,9 @@ if __name__ == "__main__":
 
     mode_label = " [DEMO]" if _DEMO_MODE else ""
     print(f"[CAPAROC{mode_label}] 伺服器啟動中... 開啟 {URL}")
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+
+    # 保留 Server 物件而非用 uvicorn.run()，讓 /api/shutdown 與閒置自動關閉
+    # 能透過 should_exit 觸發跨平台的優雅關閉（見 _request_server_exit()）。
+    _config = uvicorn.Config(app, host="0.0.0.0", port=PORT)
+    _UVICORN_SERVER = uvicorn.Server(_config)
+    _UVICORN_SERVER.run()

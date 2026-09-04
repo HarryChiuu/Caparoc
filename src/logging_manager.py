@@ -20,6 +20,7 @@ CAPAROC Log 管理模組
 import json
 import logging
 import logging.handlers
+import os
 import queue
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -226,9 +227,17 @@ class LogManager:
         logger.handlers.clear()
         logger.propagate = False
 
-        # 建立 logs/ 目錄
+        # 建立 logs/ 目錄。exe 若放在唯讀位置（無管理員權限的 Program Files、
+        # 唯讀網路磁碟、防寫 USB），mkdir 會拋 PermissionError——這行在 import
+        # 期間就執行，若不擋下來，程式會在任何畫面出現之前 traceback 退出。
         log_dir = self._resolve_log_dir()
-        log_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            log_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            fallback = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'Caparoc' / 'logs'
+            fallback.mkdir(parents=True, exist_ok=True)
+            print(f"[CAPAROC] log 目錄 {log_dir} 無法建立（{e}），改用 {fallback}")
+            log_dir = fallback
 
         today = datetime.now().strftime('%Y-%m-%d')
 

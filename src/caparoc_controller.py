@@ -701,56 +701,12 @@ class CaparocController(CaparocBackend):
                 print("\n" + "="*60)
                 
                 # 步驟 1: 從設備讀取實際狀態並同步 (避免誤關閉運行中的通道)
+                # 改呼叫 backend 的 _sync_output_from_device()（web 路徑本來就走這支）——
+                # 舊碼在此自行複製一份、寫死 channel_offsets 只處理模組 1，
+                # 兩模組實機下對 M2 下第一次 on/off 會誤關 M2 其他運作中的通道。
                 print("\n[啟動] 讀取設備實際狀態並同步...")
-                try:
-                    # ✅ 正確做法: 從 Input Assembly 讀取實際狀態
-                    response = driver.generic_message(
-                        service=0x0E,  # Get Attribute Single
-                        class_code=0x04,
-                        instance=self.input_instance,  # 0x65 (Input Assembly)
-                        attribute=3,
-                        connected=False
-                    )
-                    
-                    if response and hasattr(response, 'value') and len(response.value) >= 18:
-                        data = response.value
-                        
-                        # 讀取各通道實際狀態 (從 Byte 6, 9, 12, 15)
-                        channel_offsets = [6, 9, 12, 15]
-                        actual_states = {}
-                        
-                        print("   設備當前狀態:")
-                        for ch in range(1, 5):
-                            offset = channel_offsets[ch - 1]
-                            if len(data) > offset:
-                                status_byte = data[offset]
-                                is_on = bool(status_byte & 0x01)  # bit 0 = on/off
-                                actual_states[ch] = is_on
-                                
-                                current_byte = data[offset + 2] if len(data) > offset + 2 else 0
-                                current = current_byte / 10.0
-                                
-                                state_icon = "🟢 開" if is_on else "⚫ 關"
-                                print(f"     CH{ch}: {state_icon} ({current:.1f}A)")
-                        
-                        # 根據實際狀態重建 Output Assembly buffer
-                        self.current_output_data = bytearray(18)
-                        byte1_value = 0x80  # bit7=1 (release)
-                        
-                        for ch, is_on in actual_states.items():
-                            if is_on:
-                                byte1_value |= (1 << (ch - 1))
-                        
-                        self.current_output_data[1] = byte1_value
-                        
-                        print(f"\n   ✅ 已同步控制狀態 (byte[1]=0x{byte1_value:02X})")
-                        print(f"   現在可以安全地控制通道,不會影響其他已開啟的通道")
-                    else:
-                        print("⚠️  無法讀取設備狀態,使用空白狀態")
-                        
-                except Exception as e:
-                    print(f"⚠️  讀取設備狀態失敗: {e}")
-                    print("   將使用空白狀態 (可能會關閉運行中的通道)")
+                self._sync_output_from_device()
+                print("   已同步控制狀態，現在可以安全地控制通道，不會影響其他已開啟的通道")
                 
                 # 標記為已初始化 (允許控制)
                 self.channels_initialized = True

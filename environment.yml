@@ -11,6 +11,15 @@
 # 驗證環境可用（應輸出 169 passed）：
 #   python -m pytest
 
+# 開發機的 sv 環境與其他專案共用，另裝有 torch／ultralytics／opencv／playwright／
+# matplotlib／pandas 等本專案完全不使用的套件。本檔只列真正 import 得到的東西，
+# 新機部署與打包請以此為準（2026-09-05 全案 grep 核對過）。
+#
+# 已於 2026-09-05 移除（確認無使用處）：
+#   jinja2           —— 沒有用 Jinja2Templates；index.html 是 web/app.py:299 直接
+#                       read_text() 讀進來再自行字串取代，不經模板引擎
+#   python-multipart —— 沒有任何 Form() / UploadFile 端點，全部 API 走 JSON
+
 name: sv
 channels:
   - defaults
@@ -25,8 +34,8 @@ dependencies:
       # Web UI 依賴（Phase 4.0）
       - fastapi>=0.136.0
       - uvicorn[standard]>=0.47.0
-      - jinja2>=3.1.6
-      - python-multipart>=0.0.28
+      # /ws 端點的實際 WebSocket 實作。程式碼不直接 import，但 uvicorn
+      # 執行期需要它才能升級連線，故顯式列出避免被當成沒用到而刪掉。
       - websockets>=14.0
       - requests>=2.32.0
 
@@ -37,8 +46,15 @@ dependencies:
       # 正確涵蓋非 /24 網段。缺少時自動退回 /24 推測，不影響其他功能。
       - psutil>=5.9.0
 
+      # 選配：list_interfaces() 網卡列舉、PROFINET DCP 寫入設備 IP、新裝置
+      # DHCP 救援。各呼叫點都有 try/except ImportError 退路，缺少不影響主功能。
+      #   ⚠️ Windows 上 Layer 2 raw frame 另需獨立安裝 Npcap 驅動
+      #   ⚠️ PyInstaller 打包務必加 excludes，否則連帶收入 matplotlib/numpy/
+      #      PIL/tkinter，體積由 21 MB 膨脹到 103 MB
+      - scapy>=2.7.0
+
       # 其餘開發工具（可選，按需安裝）
+      # - ruff>=0.16.0
       # - pytest-cov>=4.1.0
-      # - flake8>=6.0.0
-      # - black>=23.0.0
+      # - pyinstaller>=6.22.2   # ⚠️ 必須先 conda activate sv 再執行，否則漏收 ffi.dll
       # - ipython>=8.12.0

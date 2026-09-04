@@ -1,6 +1,6 @@
 # CAPAROC 控制器 - 待實作功能清單
 
-更新日期: 2026-09-05（末次核對：commit bd34746 + 打包前全案 review）
+更新日期: 2026-09-05（末次核對：commit 0f9de74 + 5.0 打包前必修三項完成）
 
 ---
 
@@ -13,9 +13,18 @@
 
 | # | 任務 | 工時 | 章節 |
 |---|------|------|------|
-| 0 | **打包前必修三項**（CLI 多模組同步／關閉改優雅／log 目錄防護） | 1-1.5h | [5.0 打包前必修](#50-打包前必修打包前-review2026-09-05) |
-| 1 | 5.3 PyInstaller 打包（前置 5.1 **已完成**，已試打包驗證可行） | 2-3h | Phase 5.3 |
+| 1 | 5.3 PyInstaller 打包（前置 5.1 與 5.0 必修三項**已完成**，已試打包驗證可行） | 2-3h | Phase 5.3 |
 | 2 | 5.4 首次執行初始化（建議與 5.3 同一輪收掉） | 0.5h | Phase 5.4 |
+
+> **5.0 打包前必修三項已於 2026-09-05 完成**（詳見「已完成功能」章節）：
+> CLI 啟動同步改呼叫共用的 `_sync_output_from_device()`（不再只處理模組 1）、
+> `/api/shutdown` 與閒置自動關閉改用 `uvicorn.Server.should_exit`（跨平台優雅關閉，
+> 已用 demo 模式實測 log 依序出現「Shutting down」→「Application shutdown complete」）、
+> log 目錄 `mkdir` 失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` 並印出實際路徑（新增
+> `tests/test_log_dir_fallback.py`，2 項）。⚠️ **①CLI 多模組同步尚未實機驗證**
+> （需兩模組設備）——程式邏輯已改為與 web 路徑一致，但列於本節提醒補測。
+> 建議④（版本號單一來源）與建議⑤（額定電流上下限硬編）仍未處理，工時低可與
+> 5.3 順手收掉。
 
 > **2026-09-05 打包前 review 已完成**：已用 PyInstaller 6.22 對 `web/app.py` 做過
 > **實際試打包**（工具與產物都在暫存區，未動 repo、未裝進 `sv` 環境），
@@ -69,9 +78,9 @@
 | 每個新端點都要手寫 `_DEMO_MODE` 分支 | 漏寫 → `--demo` 靜默壞掉 | 債 #10（status payload 已有測試把關，其他端點仍人工） |
 | ~~選配：`tests/test_ip_core.py`~~ | ✅ **已建（2026-09-05）**：66 項純函式測試 | 建議項 |
 | ~~`environment.yml` 環境名不符~~ | ✅ **已修（2026-09-05）**：yml 統一為 `sv` | 2026-09-04 記錄 |
-| CLI 啟動同步只處理模組 1 | 🔴 兩模組實機下第一次對 M2 下 `on`/`off` 會關掉 M2 其他運作中通道 | [5.0-①](#-必修-①--cli-啟動同步只處理模組-1) |
-| `/api/shutdown` 是硬殺不是優雅關閉 | Windows 上 lifespan 不執行 → CIP session 沒關 | [5.0-②](#-必修-②--關閉伺服器是硬殺lifespan-不執行) |
-| log 目錄 `mkdir` 無防護 | exe 放唯讀位置 → import 期就 traceback 退出 | [5.0-③](#-必修-③--log-目錄建立沒有防護) |
+| ~~CLI 啟動同步只處理模組 1~~ | ✅ **已修（2026-09-05）**：改呼叫 `_sync_output_from_device()`；⚠️ 尚未實機驗證兩模組情境 | [5.0-①](#-必修-①--cli-啟動同步只處理模組-1) |
+| ~~`/api/shutdown` 是硬殺不是優雅關閉~~ | ✅ **已修（2026-09-05）**：改用 `uvicorn.Server.should_exit`，demo 模式實測 lifespan 正常走完 | [5.0-②](#-必修-②--關閉伺服器是硬殺lifespan-不執行) |
+| ~~log 目錄 `mkdir` 無防護~~ | ✅ **已修（2026-09-05）**：失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` | [5.0-③](#-必修-③--log-目錄建立沒有防護) |
 | 版本號三處不一致 | `version.py` 4.15.0／FastAPI 4.0.0／CLI v3.8，UI 也不顯示 | [5.0-④](#-建議-④--版本號沒有真正的單一來源) |
 | 額定電流 1-20 硬編三處 | 提示訊息與 `config.json` 脫節（後端仍會擋，不會出錯） | [5.0-⑤](#-建議-⑤--額定電流上下限硬編) |
 | `scapy` 已安裝但未宣告依賴 | 打包會自動收入並拖進 matplotlib/numpy/PIL/tkinter（103 MB） | [5.3 實測](#-實測結果2026-09-05-試打包) |
@@ -80,6 +89,34 @@
 ---
 
 ## ✅ 已完成功能
+
+### 5.0 打包前必修三項（2026-09-05）
+
+- [x] **① CLI 啟動同步只處理模組 1** —— `caparoc_controller.py` 的 `run()` 原本自製一份
+      同步邏輯，`channel_offsets = [6, 9, 12, 15]` 寫死只填 `current_output_data[1]`。
+      改為直接呼叫 backend 既有的 `self._sync_output_from_device()`（web 路徑本來就走
+      這支，已處理全部模組）。`run()` 內 `self.driver` 與 `self.module_count` 在呼叫點
+      之前已設定妥當，呼叫端條件與 web 路徑一致。
+      ⚠️ **尚未實機驗證**——需兩模組設備確認 M2 通道不再被誤關。
+- [x] **② `/api/shutdown` 是硬殺，lifespan 不執行** —— 原本 `/api/shutdown` 與
+      `_ws_idle_shutdown()` 都用 `os.kill(os.getpid(), signal.SIGINT)`，在 Windows 上
+      等同 `TerminateProcess`，lifespan 的 shutdown 段（`backend.disconnect()`）完全不
+      執行。改為保留 `uvicorn.Server` 實例、新增 `_request_server_exit()`，一律設定
+      `server.should_exit = True`（跨平台優雅關閉）。**已用 demo 模式實測**：子行程
+      對 `/api/shutdown` 回應後，10 秒內以 exit code 0 正常退出（非逾時強殺），
+      stdout 依序出現 uvicorn 官方訊息 `Shutting down` → `Waiting for application
+      shutdown` → `Application shutdown complete` → `Finished server process`。
+      直接執行入口未設定 `_UVICORN_SERVER`（理論上不會發生）時保留 `os.kill` 作為
+      最後手段。
+- [x] **③ log 目錄建立沒有防護** —— `logging_manager.py` 的 `_setup_logger()` 原本
+      `log_dir.mkdir(parents=True, exist_ok=True)` 沒有防護，import 期間若目錄不可寫
+      （唯讀 `Program Files`、唯讀網路磁碟、防寫 USB）會直接 `PermissionError` 中止。
+      改為 try/except，失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` 並在 console 印出實際
+      使用的路徑。`tests/test_log_dir_fallback.py`（2 項）：mkdir 失敗時確認退回目錄
+      被建立且 handler 確實寫入該目錄；mkdir 成功時確認不誤觸退回邏輯。
+
+> 測試數：169 → **171 passed**（新增 `test_log_dir_fallback.py` 2 項）。ruff 全綠。
+> 建議④（版本號單一來源）與建議⑤（額定電流上下限硬編）未在本輪處理。
 
 ### 4.4.1 CLI 通道詳細狀態顯示 + 零散技術債清理（2026-09-05）
 
@@ -1580,7 +1617,7 @@ LED 顏色與面板實況相符、CIP 斷線狀態下此頁仍讀得到（驗證
 >
 > **總工時**：必修三項約 1–1.5h；建議項另計。
 
-##### 🔴 必修 ① — CLI 啟動同步只處理模組 1
+##### 🔴 必修 ① — CLI 啟動同步只處理模組 1 ✅ 已修（2026-09-05，⚠️ 未實機驗證）
 
 **位置**：`src/caparoc_controller.py` 的 `run()`（啟動時「讀取設備實際狀態並同步」段）
 
@@ -1592,11 +1629,11 @@ LED 顏色與面板實況相符、CIP 斷線狀態下此頁仍讀得到（驗證
 `current_output_data[2]` 仍是初始的 `0x00`，該次寫入會把 **M2 其他正在運作的通道一起關掉**。
 這正是 `_sync_output_from_device()` 當初要防的「誤關運行中通道」，CLI 卻繞過了它。
 
-- [ ] 刪掉 `run()` 內那段自製同步，改呼叫 `self._sync_output_from_device()`
+- [x] 刪掉 `run()` 內那段自製同步，改呼叫 `self._sync_output_from_device()`
 - [ ] 實機驗證：兩模組、M2 有通道為 ON 時，對 M2 另一通道下 `on`，其餘通道不得被關
 - ⚠️ 若 5.3 決定要出第二個 `caparoc_cli.exe`，**這項必須先修**——CLI 是它唯一的介面
 
-##### 🔴 必修 ② — 關閉伺服器是硬殺，lifespan 不執行
+##### 🔴 必修 ② — 關閉伺服器是硬殺，lifespan 不執行 ✅ 已修（2026-09-05）
 
 **位置**：`web/app.py` 的 `/api/shutdown` 與 `_ws_idle_shutdown()`，兩處都是
 `os.kill(os.getpid(), signal.SIGINT)`。
@@ -1614,11 +1651,13 @@ LED 顏色與面板實況相符、CIP 斷線狀態下此頁仍讀得到（驗證
 **CIP session 沒有正常關閉**。開發模式下同樣的問題已經存在，只是打包後
 「關掉視窗 → 設備那端 session 殘留」會更常被現場遇到。
 
-- [ ] 保留 `uvicorn.Server` 物件，關閉改設 `server.should_exit = True`
+- [x] 保留 `uvicorn.Server` 物件，關閉改設 `server.should_exit = True`
       （跨平台，且會正常走完 lifespan shutdown）
-- [ ] 驗證：log 必須依序出現「收到關閉請求」→「Web 服務關閉中」→「正在中斷連線」
+- [x] 驗證：demo 模式下實測 `/api/shutdown` 後子行程 exit code 0（非逾時強殺），
+      stdout 依序出現 uvicorn 官方訊息「Shutting down」→「Waiting for application
+      shutdown」→「Application shutdown complete」→「Finished server process」
 
-##### 🔴 必修 ③ — log 目錄建立沒有防護
+##### 🔴 必修 ③ — log 目錄建立沒有防護 ✅ 已修（2026-09-05）
 
 **位置**：`src/logging_manager.py` 的 `_setup_logger()`，`log_dir.mkdir(parents=True, exist_ok=True)`
 
@@ -1627,9 +1666,10 @@ exe 若放在唯讀位置（無管理員權限的 `Program Files`、唯讀網路
 `mkdir` 會拋 `PermissionError`，**程式在任何畫面出現之前就 traceback 退出**，
 使用者只看到一個閃一下就消失的黑視窗。
 
-- [ ] `mkdir` 包 try/except；失敗時退回 `%LOCALAPPDATA%\Caparoc\logs`
-- [ ] 退回時在 console 印出實際使用的路徑（否則使用者找不到 log）
-- [ ] 最低限度也要印出清楚訊息，不能讓它以 traceback 收場
+- [x] `mkdir` 包 try/except；失敗時退回 `%LOCALAPPDATA%\Caparoc\logs`
+- [x] 退回時在 console 印出實際使用的路徑（否則使用者找不到 log）
+- [x] 最低限度也要印出清楚訊息，不能讓它以 traceback 收場
+- [x] `tests/test_log_dir_fallback.py`（2 項）：mkdir 失敗改退回、mkdir 成功不誤觸退回
 
 ##### 🟡 建議 ④ — 版本號沒有真正的單一來源
 

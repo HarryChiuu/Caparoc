@@ -1808,8 +1808,12 @@ ImportError: DLL load failed while importing _ctypes: 找不到指定的模組�
 並連帶拖進 **matplotlib、numpy、PIL、tkinter**——這就是 103 MB 的來源。
 加上 `excludes` 後縮到 21 MB（onefile）。
 
-- [ ] 順手把 `scapy` 補進 `requirements.txt` / `environment.yml`（**選配**依賴，缺少時
+- [x] 順手把 `scapy` 補進 `requirements.txt` / `environment.yml`（**選配**依賴，缺少時
       `list_interfaces()` 已有退路，與 `psutil` 同一種處理方式）
+      ——2026-09-05 完成。同批依全案 grep 移除了確認沒用到的 `jinja2`（沒有用
+      `Jinja2Templates`，`index.html` 是 `web/app.py:299` 直接 `read_text()`）與
+      `python-multipart`（沒有任何 `Form()` / `UploadFile` 端點）。
+      註：上方「不需要 hidden-import」提到的 `hook-jinja2.py` 因此也不再相關。
 
 **✅ 不需要 hidden-import**：hooks-contrib 已內建 `hook-uvicorn.py`、`hook-websockets.py`、
 `hook-psutil.py`、`hook-jinja2.py`。原本列的那串 `--hidden-import` **可以整串刪掉**。

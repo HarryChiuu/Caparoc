@@ -1,6 +1,10 @@
 # Caparoc_breaker_control - Python Dependencies
 # CAPAROC 電子斷路器遠端控制程式所需套件
 # 實際環境: Python 3.12, conda env sv
+#
+# 註：開發機的 sv 環境與其他專案共用，裝有 torch／ultralytics／opencv／
+#     playwright／matplotlib／pandas 等本專案完全不使用的套件。
+#     本檔只列本專案真正 import 得到的東西——打包與新機部署請以此為準。
 
 # ============================================
 # 核心依賴 (必須安裝)
@@ -11,26 +15,42 @@ pycomm3>=1.2.14          # EtherNet/IP 和 CIP 通訊協議
 # Web UI 依賴 (Phase 4.0)
 # ============================================
 fastapi>=0.136.0         # Web 框架
-uvicorn[standard]>=0.47.0   # ASGI 伺服器（含 websockets）
-jinja2>=3.1.6             # HTML 模板引擎
-python-multipart>=0.0.28  # Form data 支援
-websockets>=14.0          # WebSocket 協議實作（uvicorn 依賴，顯式列出）
+uvicorn[standard]>=0.47.0   # ASGI 伺服器
+websockets>=14.0          # /ws 端點的實際 WebSocket 實作（uvicorn 執行期需要，
+#                         # 程式碼不直接 import，故顯式列出避免被誤刪）
 requests>=2.32.0          # 設備原廠 Web 介面 HTTP JSON API（/webif/systeminfo, /webif/processdata）
+#
+# 已於 2026-09-05 移除（全案 grep 確認沒有任何使用處）：
+#   jinja2           —— 沒有用 Jinja2Templates；index.html 是 web/app.py:299 直接
+#                       read_text() 讀進來再自行做字串取代，不經模板引擎
+#   python-multipart —— 沒有任何 Form() / UploadFile 端點，全部 API 走 JSON
 
 # ============================================
 # 選配依賴 (缺少時自動降級，不影響主要功能)
 # ============================================
 psutil>=5.9.0            # 網卡真實遮罩，供 get_broadcast_addresses() 正確涵蓋非 /24 網段
 #                         # 缺少時退回 /24 推測（原行為），受限廣播 255.255.255.255 仍為保底
+scapy>=2.7.0             # list_interfaces() 網卡列舉、PROFINET DCP 寫入設備 IP、
+#                         # 新裝置 DHCP 救援（src/caparoc_ip_config.py、src/caparoc_ip_core.py）
+#                         # 缺少時各呼叫點皆有 try/except ImportError 退路
+#                         # ⚠️ Windows 上 Layer 2 raw frame 另需獨立安裝 Npcap 驅動
+#                         # ⚠️ PyInstaller 打包時務必加 excludes，否則連帶收入
+#                         #    matplotlib/numpy/PIL/tkinter，體積由 21 MB 膨脹到 103 MB
 
 # ============================================
-# 開發與測試工具 (可選)
+# 測試 (執行 `python -m pytest` 需要)
+# ============================================
+pytest>=7.4.0            # 單元測試框架
+
+# ============================================
+# 開發工具 (可選)
 # ============================================
 # ruff>=0.16.0            # 靜態檢查（設定見專案根目錄 ruff.toml）
 #                         #   python -m ruff check .        檢查
 #                         #   python -m ruff check . --fix  自動修正
-# pytest>=7.4.0           # 單元測試框架
 # pytest-cov>=4.1.0       # 測試覆蓋率
+# pyinstaller>=6.22.2     # 打包 Windows exe（Phase 5.3）
+#                         # ⚠️ 必須先 conda activate sv 再執行，否則漏收 ffi.dll
 # ipython>=8.12.0         # 增強型互動式 Python shell
 #
 # 註：不使用 black／formatter——既有程式碼風格一致，全檔重排會淹沒 git blame。

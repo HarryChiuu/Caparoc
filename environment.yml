@@ -1,26 +1,25 @@
 # Conda 環境定義 — CAPAROC 控制器
 #
-# 環境名稱為 `sv`，與開發機實際使用的環境、以及全部文件中的指令一致。
-# （先前本檔叫 `caparoc_breaker`，與實際環境不符而長期並存兩個名字，
-#   已於 2026-09-05 統一為 `sv`。）
+# 環境名稱為 `caparoc`，專屬本專案的乾淨環境（2026-09-05 起改用；
+# 開發機另有一個共用多專案的 `sv` 環境，仍可用但混雜其他專案套件，
+# 新機部署與打包一律以本檔的 `caparoc` 環境為準）。
 #
 # 建立環境：
 #   conda env create -f environment.yml
-#   conda activate sv
+#   conda activate caparoc
 #
-# 驗證環境可用（應輸出 169 passed）：
+# 驗證環境可用（應輸出 171 passed）：
 #   python -m pytest
 
-# 開發機的 sv 環境與其他專案共用，另裝有 torch／ultralytics／opencv／playwright／
-# matplotlib／pandas 等本專案完全不使用的套件。本檔只列真正 import 得到的東西，
-# 新機部署與打包請以此為準（2026-09-05 全案 grep 核對過）。
+# 本檔只列真正 import 得到的東西，已用乾淨環境（只裝本檔套件）實測跑過
+# 全部測試與 Web 伺服器端點，並確認 scapy／psutil 缺席時的降級路徑正常。
 #
 # 已於 2026-09-05 移除（確認無使用處）：
 #   jinja2           —— 沒有用 Jinja2Templates；index.html 是 web/app.py:299 直接
 #                       read_text() 讀進來再自行字串取代，不經模板引擎
 #   python-multipart —— 沒有任何 Form() / UploadFile 端點，全部 API 走 JSON
 
-name: sv
+name: caparoc
 channels:
   - defaults
   - conda-forge
@@ -39,7 +38,7 @@ dependencies:
       - websockets>=14.0
       - requests>=2.32.0
 
-      # 測試（`python -m pytest` 需要；sv 環境已裝 9.1.1）
+      # 測試（`python -m pytest` 需要）
       - pytest>=7.4.0
 
       # 選配：讓 get_broadcast_addresses() 取得作業系統回報的真實遮罩，

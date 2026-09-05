@@ -38,8 +38,8 @@ CAPAROC 控制器是基於 EtherNet/IP 協議的斷路器模組管理程式，�
 ### 1. 環境準備
 
 ```bash
-# 啟動 Conda 環境（environment.yml 建立的環境即為 sv）
-conda activate sv
+# 啟動 Conda 環境（environment.yml 建立的環境即為 caparoc）
+conda activate caparoc
 
 # 確認已安裝依賴
 pip install pycomm3>=1.2.14

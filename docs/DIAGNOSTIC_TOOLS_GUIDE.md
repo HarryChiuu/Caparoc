@@ -81,7 +81,7 @@ tests/diagnostic_tools.py (診斷工具)
 
 ```bash
 # 確認 Conda 環境
-conda activate sv
+conda activate caparoc
 
 # 確認已安裝 pycomm3
 pip list | grep pycomm3

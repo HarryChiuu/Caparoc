@@ -13,13 +13,13 @@ CAPAROC 電子斷路器遠端控制程式，基於 EtherNet/IP 協議，支援�
 ### 1. 環境準備
 
 ```bash
-# 啟動 Conda 環境（environment.yml 建立的環境即為 sv）
-conda activate sv
+# 啟動 Conda 環境（environment.yml 建立的環境即為 caparoc）
+conda activate caparoc
 
 # 安裝依賴
 pip install -r requirements.txt
 
-# 驗證環境可用（應輸出 81 passed，不需連接設備）
+# 驗證環境可用（應輸出 171 passed，不需連接設備）
 python -m pytest
 ```
 

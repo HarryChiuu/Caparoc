@@ -18,7 +18,7 @@
 執行方式（在專案根目錄）：
 
 ```bash
-conda activate sv
+conda activate caparoc
 python tests/manual/check_hostname.py 192.168.50.111
 ```
 

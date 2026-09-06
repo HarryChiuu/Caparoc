@@ -23,8 +23,7 @@
 > log 目錄 `mkdir` 失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` 並印出實際路徑（新增
 > `tests/test_log_dir_fallback.py`，2 項）。⚠️ **①CLI 多模組同步尚未實機驗證**
 > （需兩模組設備）——程式邏輯已改為與 web 路徑一致，但列於本節提醒補測。
-> 建議④（版本號單一來源）與建議⑤（額定電流上下限硬編）仍未處理，工時低可與
-> 5.3 順手收掉。
+> 建議④（版本號單一來源）與建議⑤（額定電流上下限硬編）**已於 2026-09-06 完成**。
 
 > **2026-09-05 打包前 review 已完成**：已用 PyInstaller 6.22 對 `web/app.py` 做過
 > **實際試打包**（工具與產物都在暫存區，未動 repo、未裝進 `sv` 環境），
@@ -81,9 +80,9 @@
 | ~~CLI 啟動同步只處理模組 1~~ | ✅ **已修（2026-09-05）**：改呼叫 `_sync_output_from_device()`；⚠️ 尚未實機驗證兩模組情境 | [5.0-①](#-必修-①--cli-啟動同步只處理模組-1) |
 | ~~`/api/shutdown` 是硬殺不是優雅關閉~~ | ✅ **已修（2026-09-05）**：改用 `uvicorn.Server.should_exit`，demo 模式實測 lifespan 正常走完 | [5.0-②](#-必修-②--關閉伺服器是硬殺lifespan-不執行) |
 | ~~log 目錄 `mkdir` 無防護~~ | ✅ **已修（2026-09-05）**：失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` | [5.0-③](#-必修-③--log-目錄建立沒有防護) |
-| 版本號三處不一致 | `version.py` 4.15.0／FastAPI 4.0.0／CLI v3.8，UI 也不顯示 | [5.0-④](#-建議-④--版本號沒有真正的單一來源) |
-| 額定電流 1-20 硬編三處 | 提示訊息與 `config.json` 脫節（後端仍會擋，不會出錯） | [5.0-⑤](#-建議-⑤--額定電流上下限硬編) |
-| `scapy` 已安裝但未宣告依賴 | 打包會自動收入並拖進 matplotlib/numpy/PIL/tkinter（103 MB） | [5.3 實測](#-實測結果2026-09-05-試打包) |
+| ~~版本號三處不一致~~ | ✅ **已修（2026-09-06）**：FastAPI 與 CLI 橫幅改讀 `version.__version__`；UI 顯示版本號仍未做 | [5.0-④](#-建議-④--版本號沒有真正的單一來源) |
+| ~~額定電流 1-20 硬編三處~~ | ✅ **已修（2026-09-06）**：三處改讀 `app_config.nominal_range()` | [5.0-⑤](#-建議-⑤--額定電流上下限硬編) |
+| ~~`scapy` 已安裝但未宣告依賴~~ | ✅ **已修（2026-09-05）**：已補進 `requirements.txt`／`environment.yml`（選配）；打包仍須加 `excludes` | [5.3 實測](#-實測結果2026-09-05-試打包) |
 | CLI 通道編號兩套（等差 vs `_ch_id_map`） | 只有 2 通道模組排前面才會不一致，目前實機不受影響 | [5.0-⑥](#-觀察-⑥--cli-通道編號有兩套) |
 
 ---
@@ -1671,24 +1670,26 @@ exe 若放在唯讀位置（無管理員權限的 `Program Files`、唯讀網路
 - [x] 最低限度也要印出清楚訊息，不能讓它以 traceback 收場
 - [x] `tests/test_log_dir_fallback.py`（2 項）：mkdir 失敗改退回、mkdir 成功不誤觸退回
 
-##### 🟡 建議 ④ — 版本號沒有真正的單一來源
+##### 🟡 建議 ④ — 版本號沒有真正的單一來源 ✅ 已修（2026-09-06）
 
 `src/version.py` 是 **4.15.0**，但另有兩處各說各話：
 
-| 位置 | 目前值 |
-|------|--------|
-| `src/version.py` | `4.15.0` ← 唯一真相來源 |
-| `web/app.py` 的 `FastAPI(version=...)` | `4.0.0` |
-| `src/caparoc_controller.py` 啟動橫幅與 log | `v3.8` |
+| 位置 | 原值 | 現況 |
+|------|--------|------|
+| `src/version.py` | `4.15.0` ← 唯一真相來源 | 不變 |
+| `web/app.py` 的 `FastAPI(version=...)` | `4.0.0` | 改讀 `__version__` |
+| `src/caparoc_controller.py` 啟動橫幅與 log | `v3.8` | 改讀 `__version__` |
 
 5.6 當初只把前端 `?v=` 接上 `version.py`，這兩處漏了。**打包後現場回報問題時對不上版本**
 ——使用者說「我用的是 v3.8」，實際是 4.15.0。
 
-- [ ] `web/app.py`、`caparoc_controller.py` 改為 `from version import __version__`
+- [x] `web/app.py`、`caparoc_controller.py` 改為 `from version import __version__`
+      （`app.py` 另保留 `ASSET_VERSION` 供前端快取，兩者用途不同故分開 import）
+- [x] 驗證：`GET /openapi.json` 的 `info.version` 回 `4.15.0`、CLI 橫幅印 `v4.15.0`
 - [ ] Web UI 系統狀態頁顯示版本號（5.6 原本就列了，未做）
 - [ ] `--version` 命令列參數（5.6 原本就列了，未做）
 
-##### 🟡 建議 ⑤ — 額定電流上下限硬編
+##### 🟡 建議 ⑤ — 額定電流上下限硬編 ✅ 已修（2026-09-06）
 
 `config.json` 的 `nominal_current.min/max` 已經有人讀（`app_config.nominal_range()`、
 `GET /api/config/limits`），但下列三處仍寫死 `1` 與 `20`：
@@ -1700,7 +1701,13 @@ exe 若放在唯讀位置（無管理員權限的 `Program Files`、唯讀網路
 **後端 `_validate_nominal_args()` 仍會擋，所以不會寫出超範圍的值**，
 症狀只是「提示訊息與設定檔脫節」：使用者把 max 改成 10，UI 卻還是說 1–20 A。
 
-- [ ] 三處改用 `_NOMINAL_MIN` / `_NOMINAL_MAX`（`app.py` 檔頭已經載入好了，直接用）
+- [x] 三處改用 `_NOMINAL_MIN` / `_NOMINAL_MAX`（`app.py` 檔頭已經載入好了，直接用）
+- [x] `caparoc_controller.py` 另加 `_NOMINAL_MIN/_MAX = app_config.nominal_range()`，
+      CLI 的 `help` 說明與 `init` 用法提示也一併改為動態
+- [x] 驗證：把 `config.json` 的 `nominal_current` 暫時改為 `{min:2, max:10}`，
+      CLI 與 web 兩邊的常數都跟著變成 2/10（測完已還原，該檔未進版控）
+      ——註：`config.json` 目前沒有 `nominal_current` 區塊，走 `DEFAULTS` 的 1/20，
+      故此修改對既有使用者的行為完全不變
 
 ##### 🔵 觀察 ⑥ — CLI 通道編號有兩套
 
@@ -1714,8 +1721,8 @@ exe 若放在唯讀位置（無管理員權限的 `Program Files`、唯讀網路
 
 ##### 📄 文件與版控（打包前一併處理）
 
-- [ ] **先 commit 目前的未提交變更**：8 個修改檔 + 2 個新測試檔（`test_channel_detail.py`、`test_ip_core.py`）
-- [ ] `README.md` 第 22 行仍寫 `81 passed` → 應為 **169 passed**（`environment.yml` 已更新，README 沒跟上）
+- [x] **先 commit 目前的未提交變更**：8 個修改檔 + 2 個新測試檔（`test_channel_detail.py`、`test_ip_core.py`）
+- [x] `README.md` 第 22 行仍寫 `81 passed` → 已更新為 **171 passed**（實測數字）
 - [ ] `README.md` 底部「最後更新」停在 **2026年5月25日**
 - [ ] `docs/USER_GUIDE.md` 沒有 `s <ch>` 的說明（4.4.1 已上線）
 - [ ] README／USER_GUIDE 的 CLI 範例輸出格式與程式實際輸出不同

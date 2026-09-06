@@ -21,8 +21,8 @@
 > `/api/shutdown` 與閒置自動關閉改用 `uvicorn.Server.should_exit`（跨平台優雅關閉，
 > 已用 demo 模式實測 log 依序出現「Shutting down」→「Application shutdown complete」）、
 > log 目錄 `mkdir` 失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` 並印出實際路徑（新增
-> `tests/test_log_dir_fallback.py`，2 項）。⚠️ **①CLI 多模組同步尚未實機驗證**
-> （需兩模組設備）——程式邏輯已改為與 web 路徑一致，但列於本節提醒補測。
+> `tests/test_log_dir_fallback.py`，2 項）。①CLI 多模組同步已於 **2026-09-06 用
+> 3 模組實機唯讀驗證通過**（12 通道逐位元比對一致，M2/M3 皆正確寫入）。
 > 建議④（版本號單一來源）與建議⑤（額定電流上下限硬編）**已於 2026-09-06 完成**。
 
 > **2026-09-05 打包前 review 已完成**：已用 PyInstaller 6.22 對 `web/app.py` 做過
@@ -77,7 +77,7 @@
 | 每個新端點都要手寫 `_DEMO_MODE` 分支 | 漏寫 → `--demo` 靜默壞掉 | 債 #10（status payload 已有測試把關，其他端點仍人工） |
 | ~~選配：`tests/test_ip_core.py`~~ | ✅ **已建（2026-09-05）**：66 項純函式測試 | 建議項 |
 | ~~`environment.yml` 環境名不符~~ | ✅ **已修（2026-09-05）**：yml 統一為 `sv` | 2026-09-04 記錄 |
-| ~~CLI 啟動同步只處理模組 1~~ | ✅ **已修（2026-09-05）**：改呼叫 `_sync_output_from_device()`；⚠️ 尚未實機驗證兩模組情境 | [5.0-①](#-必修-①--cli-啟動同步只處理模組-1) |
+| ~~CLI 啟動同步只處理模組 1~~ | ✅ **已修（2026-09-05）**：改呼叫 `_sync_output_from_device()`；已於 2026-09-06 用 3 模組實機唯讀驗證通過 | [5.0-①](#-必修-①--cli-啟動同步只處理模組-1) |
 | ~~`/api/shutdown` 是硬殺不是優雅關閉~~ | ✅ **已修（2026-09-05）**：改用 `uvicorn.Server.should_exit`，demo 模式實測 lifespan 正常走完 | [5.0-②](#-必修-②--關閉伺服器是硬殺lifespan-不執行) |
 | ~~log 目錄 `mkdir` 無防護~~ | ✅ **已修（2026-09-05）**：失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` | [5.0-③](#-必修-③--log-目錄建立沒有防護) |
 | ~~版本號三處不一致~~ | ✅ **已修（2026-09-06）**：FastAPI 與 CLI 橫幅改讀 `version.__version__`；UI 顯示版本號仍未做 | [5.0-④](#-建議-④--版本號沒有真正的單一來源) |
@@ -96,7 +96,10 @@
       改為直接呼叫 backend 既有的 `self._sync_output_from_device()`（web 路徑本來就走
       這支，已處理全部模組）。`run()` 內 `self.driver` 與 `self.module_count` 在呼叫點
       之前已設定妥當，呼叫端條件與 web 路徑一致。
-      ⚠️ **尚未實機驗證**——需兩模組設備確認 M2 通道不再被誤關。
+      ✅ **實機唯讀驗證通過（2026-09-06，3 模組 / 12 通道）**：直接讀 input assembly
+      的通道狀態，與 `_sync_output_from_device()` 重建的 `current_output_data` 逐位元
+      比對，12 通道全數一致；buffer 為 `[0x0, 0x80, 0x80, 0x80]`，M2／M3 皆已寫入
+      （舊 bug 會留在 `0x00`）。
 - [x] **② `/api/shutdown` 是硬殺，lifespan 不執行** —— 原本 `/api/shutdown` 與
       `_ws_idle_shutdown()` 都用 `os.kill(os.getpid(), signal.SIGINT)`，在 Windows 上
       等同 `TerminateProcess`，lifespan 的 shutdown 段（`backend.disconnect()`）完全不
@@ -1629,8 +1632,15 @@ LED 顏色與面板實況相符、CIP 斷線狀態下此頁仍讀得到（驗證
 這正是 `_sync_output_from_device()` 當初要防的「誤關運行中通道」，CLI 卻繞過了它。
 
 - [x] 刪掉 `run()` 內那段自製同步，改呼叫 `self._sync_output_from_device()`
-- [ ] 實機驗證：兩模組、M2 有通道為 ON 時，對 M2 另一通道下 `on`，其餘通道不得被關
-- ⚠️ 若 5.3 決定要出第二個 `caparoc_cli.exe`，**這項必須先修**——CLI 是它唯一的介面
+- [x] **實機唯讀驗證（2026-09-06，3 模組 / 12 通道實機）**：連上設備後直接讀
+      input assembly 的每個通道狀態，與 `_sync_output_from_device()` 重建出的
+      `current_output_data` 逐位元比對，12 個通道全部一致。同步後的 buffer 是
+      `[0x0, 0x80, 0x80, 0x80]`——**M2、M3 都有被寫入**，正是舊 bug 會留在 `0x00`
+      的那兩個位元組，可確認寫死模組 1 的路徑已不存在。
+- 未做（也不打算做）：讓 M2 某通道 ON 再對同模組另一通道下指令的「症狀重現」測試。
+  該測試要實際切換實機斷路器，而上面的唯讀比對已足以證明同步涵蓋全部模組；
+  為補一個勾去動現場負載不划算。若日後現場剛好有通道在運行，可順手觀察一次。
+- ⚠️ 若 5.3 決定要出第二個 `caparoc_cli.exe`，CLI 是它唯一的介面——本項已修完，不再是阻擋項
 
 ##### 🔴 必修 ② — 關閉伺服器是硬殺，lifespan 不執行 ✅ 已修（2026-09-05）
 

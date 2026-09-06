@@ -2,6 +2,274 @@
 
 ---
 
+## [2026-09-06] `tests/check_connection.py` 四項修復：這支診斷工具一直是壞的
+
+補 CHANGELOG 時順手跑了這支連線診斷工具，發現它**從來沒有真正能用過**——
+四個問題疊在一起，讓它對一台完全正常的設備回報「連線失敗」。
+
+| # | 問題 | 症狀 |
+|---|------|------|
+| 1 | 沒有 `force_safe_stdio()` | cp950 主控台下印第一個 emoji 就 `UnicodeEncodeError` 中止 |
+| 2 | 目標 IP 寫死 `192.168.2.111` | 與 `config.json` 的 `192.168.50.111` 不符，且**不吃命令列參數**，等於永遠測錯位址 |
+| 3 | `CIPDriver` 建立後未開啟 session | `generic_message()` 直接失敗於「failed to send message」 |
+| 4 | 讀標準 Identity Object (Class 0x01) | **CAPAROC 不支援**，回「Too much data」 |
+
+第 4 點最值得記：`caparoc_backend.check_device_connection()` 的註解早就寫明
+「CAPAROC 不支援標準 Identity Object，改用讀取 Input Assembly 驗證」，但這支
+診斷工具沒跟上，仍在測一個這台設備本來就不支援的東西。**同一個知識存在兩處，
+只有一處是對的**——與同日修復的必修 ① 是同一類問題。
+
+修法：IP 改為「命令列參數優先、其次讀 `config.json`」（與
+`tests/manual/check_hostname.py` 的既有慣例一致）；改用 `with CIPDriver(host)`
+確保 session 開啟；驗證改讀 Input Assembly（Class 0x04 / instance 0x65），
+與 backend 同一條路徑。成功時順帶印出模組數與系統電壓。
+
+另修掉成功訊息裡指向 `example_main_power_control.py` 的**死連結**（該檔不存在，
+只剩 `docs/history/` 的舊文件在提），改為實際的兩個入口。
+
+**實機驗證**：對 3 模組設備執行，**4/4 全部通過**，正確回報「模組數量: 3（共 12 通道）／
+系統電壓: 24.2V」，與 backend 讀到的一致。
+
+---
+
+## [2026-09-06] 版本號收斂為單一來源，額定電流上下限改讀設定檔
+
+打包前 review 列出的**建議 ④⑤**（見 `docs/TODO.md` 的 5.0 章節），工時低但
+打包後才發現會更難修，故在 5.3 之前收掉。
+
+### 🔢 建議 ④：版本號三處各說各話
+
+`src/version.py` 早就是宣告好的唯一真相來源，但只有前端 `?v=` 接上去，
+另外兩處仍是手寫的常數：
+
+| 位置 | 原值 | 現況 |
+|------|------|------|
+| `src/version.py` | `4.15.0` ← 真相來源 | 不變 |
+| `web/app.py` 的 `FastAPI(version=...)` | `4.0.0` | 改讀 `__version__` |
+| `src/caparoc_controller.py` 啟動橫幅與 log | `v3.8` | 改讀 `__version__` |
+
+**為什麼要在打包前修**：exe 出去之後，現場回報「我用的是 v3.8」而實際是
+4.15.0，版本對不上會讓問題定位整個歪掉。
+
+`app.py` 保留 `ASSET_VERSION` 與 `__version__` **分開 import**——前者是前端資源
+的 cache-busting 版號，`version.py` 明講它可能刻意與主版號脫鉤，兩者用途不同。
+
+### ⚡ 建議 ⑤：額定電流上下限硬編 1/20
+
+`config.json` 的 `nominal_current.min/max` 已經有 `app_config.nominal_range()`
+與 `GET /api/config/limits` 在讀，但下列四處仍寫死：
+
+- `web/app.py` `set_nominal()`、`set_nominal_batch()` 的範圍檢查與 422 訊息
+- `src/caparoc_controller.py` CLI `init` 的範圍檢查
+- 同檔 `help` 的指令說明（**原 TODO 只列了三處，這處是動手時才發現的**）
+
+後端 `_validate_nominal_args()` 仍會擋，所以**不會寫出超範圍的值**，症狀純粹是
+「提示訊息與設定檔脫節」：使用者把 max 改成 10，UI 還是說 1–20 A。
+
+**驗證方式**：把 `config.json` 的 `nominal_current` 暫時改為 `{min:2, max:10}`，
+確認 CLI 與 web 兩邊的常數都跟著變成 2/10（測完已還原，該檔未進版控）。
+目前 `config.json` 沒有這個區塊、走 `DEFAULTS` 的 1–20，**既有行為完全不變**。
+
+### ✅ 必修 ① 的實機驗證補齊（3 模組 / 12 通道）
+
+前一則的必修 ① 當時標記「尚待實機驗證」。這次接上實機補做**唯讀**驗證：
+直接讀 input assembly 的每個通道狀態，與 `_sync_output_from_device()` 重建的
+`current_output_data` 逐位元比對，**12 通道全數一致**；同步後 buffer 為
+`[0x0, 0x80, 0x80, 0x80]`——M2／M3 都有寫入，正是舊 bug 會留在 `0x00` 的位元組。
+
+未做「症狀重現」測試（讓 M2 某通道 ON 再對同模組另一通道下指令）：該測試要
+實際切換實機斷路器，而唯讀比對已足以證明同步涵蓋全部模組，為補一個勾去動
+現場負載不划算。
+
+---
+
+## [2026-09-05] 依賴清單依實際 import 核對，環境改為專屬的 `caparoc`
+
+### 📦 兩份依賴檔與程式碼對齊
+
+對 `src/`、`web/`、`tests/` 全案 grep 所有 import，與 `requirements.txt`／
+`environment.yml` 逐項核對：
+
+| 套件 | 處置 | 依據 |
+|------|------|------|
+| `scapy` | **補上**（選配） | `caparoc_ip_config.py`／`caparoc_ip_core.py` 有用，但兩份依賴檔都沒宣告 |
+| `pytest` | **補進 requirements.txt** | 原本只在 `environment.yml` 有 |
+| `jinja2` | **移除** | 沒有 `Jinja2Templates`；`index.html` 是 `web/app.py` 直接 `read_text()` 讀檔再自行字串取代 |
+| `python-multipart` | **移除** | 沒有任何 `Form()` / `UploadFile` 端點，全部 API 走 JSON |
+| `websockets` | 保留並**加註** | 程式碼不直接 import，但 uvicorn 執行 `/ws` 端點時需要，避免日後被當成沒用到而刪掉 |
+
+`scapy` 的條目一併記下兩個打包陷阱：Windows 上 Layer 2 raw frame 另需 Npcap 驅動；
+PyInstaller 打包務必加 `excludes`，否則它會連帶收入 matplotlib/numpy/PIL/tkinter，
+體積從 21 MB 膨脹到 103 MB。
+
+### 🧪 用乾淨環境實證，而不是只靠 grep
+
+靜態分析只能證明「沒看到 import」，不能證明「拿掉不會壞」。另建一個只裝上述
+套件的乾淨環境實跑：**171 passed**、Web 伺服器啟動、`/`／`/api/config/limits`／
+`/api/connect/recent` 全部 200、WebSocket `/ws/status` 正常、CLI 兩支入口可 import。
+再把 `scapy`／`psutil` 移掉，確認**降級路徑真的有效**（`list_interfaces()` 退回
+廣播位址推測、`get_broadcast_addresses()` 退回 /24），測試依然全綠。
+
+### 🐍 環境名稱 `sv` → `caparoc`
+
+開發機的 `sv` 與其他專案共用，裝著 torch／ultralytics／opencv／playwright／
+matplotlib／pandas 等本專案完全不用的套件——**這正是依賴清單長期與實際脫節的根源**：
+在那個環境裡什麼都 import 得到，少宣告一個套件也不會被發現。
+
+改用只裝本專案套件的獨立環境 `caparoc`（`environment.yml` 的 `name` 同步更新），
+README／USER_GUIDE／DIAGNOSTIC_TOOLS_GUIDE／`tests/manual/README.md` 的
+`conda activate` 指令一併改。`sv` 保留不動。
+
+> `docs/CHANGELOG.md` 與 `docs/TODO.md` 中提到 `sv` 的**歷史紀錄刻意不改**
+> ——當時用的確實是 `sv`，改掉會讓紀錄失真。
+
+---
+
+## [2026-09-05] 打包前必修三項：CLI 多模組同步、優雅關閉、log 目錄防護
+
+打包前對全案做了一次 review 並**實際試打包**驗證可行性，結果寫入 `docs/TODO.md`
+新增的 5.0 章節。本則是其中三項**必修**的修復——它們的共同點是「打包後才發現
+會更難修」：exe 出去了要重打包、重發布、重跑現場驗證。
+
+### 🔴 必修 ①：CLI 啟動同步只處理模組 1
+
+`caparoc_controller.py` 的 `run()` **自己複製了一份同步邏輯**，寫死
+`channel_offsets = [6, 9, 12, 15]`、只跑 `range(1, 5)`、最後只填
+`current_output_data[1]`。但 backend 早就有處理全部模組的
+`_sync_output_from_device()`，**Web 路徑走的正是後者**。
+
+也就是說，同一件事有兩份實作，而只有 Web 那份是對的。這種分岔用功能測試很難抓
+——走 Web 一切正常，要多模組實機才會暴露 CLI 的問題。
+
+**後果**：多模組實機下，CLI 第一次對 M2 下 `on`/`off` 時 `current_output_data[2]`
+仍是初始的 `0x00`，該次寫入會把 **M2 其他正在運作的通道一起關掉**。這正是
+`_sync_output_from_device()` 當初要防的事，CLI 卻繞過了它。
+
+修法是刪掉那段自製邏輯、改呼叫 `self._sync_output_from_device()`
+（`CaparocController` 繼承自 `CaparocBackend`，兩條路徑自此共用同一支方法）。
+
+> 實機驗證於 2026-09-06 補齊，見該日條目。
+
+### 🔴 必修 ②：關閉伺服器是硬殺，lifespan 整段不執行
+
+`/api/shutdown` 與 `_ws_idle_shutdown()` 都用 `os.kill(os.getpid(), signal.SIGINT)`。
+**在 Windows 上這等同 `TerminateProcess`**，signal handler 與 `finally` 都不會執行。
+frozen 執行的 log 佐證——只印得出「收到關閉請求」，之後的「Web 服務關閉中…」與
+「正在中斷連線」從未出現。
+
+也就是 lifespan 的 shutdown 段整段被跳過，`backend.disconnect()` 不會被呼叫，
+**CIP session 沒有正常關閉**。開發模式下問題就存在，只是打包後「關掉視窗 →
+設備那端 session 殘留」會更常在現場被遇到。
+
+改為保留 `uvicorn.Server` 實例、新增 `_request_server_exit()`，一律改設
+`server.should_exit = True`——跨平台，且會正常走完 lifespan shutdown。
+
+**驗證**：demo 模式實測 `/api/shutdown` 後子行程 exit code 0（非逾時強殺），
+stdout 依序出現 uvicorn 官方訊息「Shutting down」→「Waiting for application
+shutdown」→「Application shutdown complete」→「Finished server process」。
+
+### 🔴 必修 ③：log 目錄建立沒有防護
+
+`logging_manager._setup_logger()` 的 `log_dir.mkdir(parents=True, exist_ok=True)`
+是在 **import 期間**執行的（`caparoc_backend` 一被 import 就觸發）。exe 若放在
+唯讀位置（無管理員權限的 `Program Files`、唯讀網路磁碟、防寫 USB），`mkdir` 會拋
+`PermissionError`，**程式在任何畫面出現之前就 traceback 退出**——使用者只看到
+一個閃一下就消失的黑視窗，毫無線索。
+
+改為 `mkdir` 包 try/except，失敗時退回 `%LOCALAPPDATA%\Caparoc\logs` 並在 console
+印出實際使用的路徑（否則使用者根本找不到 log）。新增 `tests/test_log_dir_fallback.py`
+（2 項：mkdir 失敗改退回、mkdir 成功不誤觸退回）。
+
+---
+
+## [2026-09-05] 打包前全案 review 寫入 TODO，PyInstaller 試打包驗證可行
+
+用 PyInstaller **6.22.2**（+ hooks-contrib 2026.7）對 `web/app.py` 做過完整試打包，
+工具與產物都在暫存區、未動 repo。demo 與實機兩種模式都通過：HTTP 端點、WebSocket、
+frozen 路徑解析、static/vendor 資源、scapy + psutil 網卡列舉全部正常。
+
+**結論：本專案可以順利打包**，但有一個會讓成品直接壞掉的環境陷阱。
+
+| 建置方式 | 大小 | 啟動到首次回應 |
+|---|---|---|
+| onedir，預設設定 | 103 MB | 3.0 s |
+| onedir，加 `excludes` | 38 MB | 未另測 |
+| **onefile，加 `excludes`** | **21 MB** | **2.4 s** |
+
+### 🔴 最關鍵的坑：必須在 `conda activate` 之後才能執行 PyInstaller
+
+未啟用環境時打包，`_ctypes` 依賴的 **`ffi.dll`**（以及 `LIBBZ2`／`liblzma`／
+`libexpat`）不會被收進去——它們在 `<env>\Library\bin`，不在 `<env>\DLLs`。
+**build 過程全綠、沒有任何警告**，但 exe 一啟動就 `ImportError: DLL load failed
+while importing _ctypes`。啟用環境後同一份 spec 就正常。
+
+**打包後請一律以「產物內有沒有 `ffi.dll`」當檢查點。**
+
+### 🟡 scapy 會拖進 100 MB 的相依
+
+PyInstaller 靠**靜態分析**掃 scapy 原始碼裡的選配繪圖／GUI 分支，把
+matplotlib、numpy、PIL、tkinter 全收進來——這就是 103 MB 的來源。加上
+`excludes` 後縮到 21 MB。
+
+### 其他實測發現
+
+- **不需要 hidden-import**：hooks-contrib 已內建 `hook-uvicorn.py`、
+  `hook-websockets.py`、`hook-psutil.py`；`pycomm3` 是純 Python 也不用特別處理
+- **spec 檔不能放 `build/`**：`.gitignore` 有 `build/`，放那裡會進不了版控
+- `logs/` 已正確落在 exe 旁邊（5.1 路徑抽象化的成果有效）
+- exe 旁沒有 `config/` 也能跑（全用 `DEFAULTS`），但**不會自動產生設定檔**
+  ——使用者沒有東西可以編輯，等同設定功能不存在（這是 5.4 要補的）
+- 前端 `{{ app_version }}` 佔位符在 frozen 下正確替換
+- **Windows 防火牆**：伺服器綁 `0.0.0.0`，每台新 PC 首次執行都會跳對話框
+- 本機裝有 Npcap，scapy 回傳的介面名是 `\Device\NPF_{…}`；
+  **沒裝 Npcap 的現場 PC 行為尚未驗證**
+
+review 同時列出建議 ④⑤（版本號、額定電流上下限）與觀察 ⑥（CLI 通道編號兩套來源），
+連同零散技術債一併寫入 TODO 的風險表。
+
+---
+
+## [2026-09-05] `arp -a` 改用格式判斷、廣播位址改用真實網卡遮罩
+
+### 🌏 `arp_table()` 不再比對本地化字串
+
+原本比對「動態/dynamic」欄位，**在非中文／非英文語系的 Windows 上會整個失效**。
+改以「IP + MAC 的格式」判斷，並用 MAC 結構濾掉廣播／多播位址。解碼改用
+`errors='replace'`，避免主控台代碼頁不符時讓整個 ARP 後援探索失敗。
+
+### 📡 廣播位址改用真實遮罩
+
+`get_broadcast_addresses()`／`_broadcast_for()` 原本一律推測 /24，**非 /24 網段
+會算錯廣播位址**。改用 psutil 取得作業系統回報的真實網卡遮罩計算。
+
+psutil 列為**選配依賴**：缺少時退回原本的 /24 推測（即原行為），
+受限廣播 `255.255.255.255` 仍為保底，不影響其他功能。
+
+新增 `tests/test_ip_core.py`（66 項純函式測試，不需實機、不需網路）。
+
+---
+
+## [2026-09-05] Task 4.4.1：CLI 通道詳細狀態顯示
+
+新增 CLI 指令 `s <ch>`，顯示單一通道的狀態位元 bit 0–5 逐項解析。
+
+- `caparoc_backend.py`：新增 `calc_utilization()`、`CHANNEL_STATUS_BITS`、
+  `show_channel_detail()`；`show_status()` 每行一併加上使用率百分比
+- `caparoc_controller.py`：新增 `s <ch>` 指令
+- `tests/test_channel_detail.py`：22 項測試（不需實機）
+
+---
+
+## [2026-09-05] `environment.yml` 環境名統一為 `sv`
+
+環境名原為 `caparoc_breaker`，與開發機實際使用的 `sv` 不符而長期並存兩個名字。
+統一為 `sv`，README／USER_GUIDE 的 conda 說明同步改為單一名稱，驗證輸出更新為
+169 passed。
+
+> 註：後續於同日稍晚改為專屬的 `caparoc` 環境，見該則條目。
+
+---
+
 ## [2026-09-04] 變更記錄收斂為單一來源，修正 README 五處事實錯誤
 
 接續前一則的文件同步。稽核時發現「**改了什麼**」這件事同時記在**三個地方**，

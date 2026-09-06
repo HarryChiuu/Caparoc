@@ -62,12 +62,14 @@ from pycomm3 import CIPDriver  # noqa: E402
 import time  # noqa: E402
 import threading  # noqa: E402
 from caparoc_backend import CaparocBackend  # noqa: E402
+from version import __version__ as APP_VERSION  # noqa: E402
 
 # 設定統一由 app_config 提供（config/config.json）；下面兩支保留為薄包裝，
 # 讓既有呼叫點（_ask_save_default_ip / _handle_setting_connip 等）不需改動。
 import app_config  # noqa: E402
 
 _CONFIG_PATH = app_config.CONFIG_PATH
+_NOMINAL_MIN, _NOMINAL_MAX = app_config.nominal_range()
 
 
 def _load_default_ip():
@@ -142,7 +144,7 @@ class CaparocController(CaparocBackend):
         print("📋 可用命令:")
         print("="*60)
         print("\n【額定電流設定】")
-        print("  init <ch> <amps>             - 設定通道額定電流 (1-20A)")
+        print(f"  init <ch> <amps>             - 設定通道額定電流 ({_NOMINAL_MIN}-{_NOMINAL_MAX}A)")
         print("                                 範例: init 2 4  (設定 CH2 為 4A)")
         print("                                 使用 Read-Modify-Write 安全更新")
         print("  verify <ch>                  - 驗證通道額定電流設定")
@@ -580,8 +582,8 @@ class CaparocController(CaparocBackend):
 
 # ========== 主程式入口 ==========
     def run(self):
-        self.logger.info("CAPAROC PM EIP Controller v3.8 啟動", extra={'log_module': 'CLI'})
-        print("🚀 CAPAROC PM EIP Controller v3.8")
+        self.logger.info(f"CAPAROC PM EIP Controller v{APP_VERSION} 啟動", extra={'log_module': 'CLI'})
+        print(f"🚀 CAPAROC PM EIP Controller v{APP_VERSION}")
         print(f"   預設連線 IP: {self.device_ip}")
         
         # ========== 步驟 0: 裝置連線檢查 ==========
@@ -777,7 +779,7 @@ class CaparocController(CaparocBackend):
                                 if len(parts) != 3:
                                     print("\n⚠️  用法: init <通道編號> <電流值>")
                                     print("   範例: init 2 4  (設定 CH2 為 4A)")
-                                    print("   電流範圍: 1-20A")
+                                    print(f"   電流範圍: {_NOMINAL_MIN}-{_NOMINAL_MAX}A")
                                     continue
                                 
                                 global_ch = int(parts[1])
@@ -789,8 +791,8 @@ class CaparocController(CaparocBackend):
                                     continue
                                 
                                 # 檢查電流範圍
-                                if current_amps < 1 or current_amps > 20:
-                                    print(f"⚠️  電流值超出範圍 (1-20A): {current_amps}A")
+                                if current_amps < _NOMINAL_MIN or current_amps > _NOMINAL_MAX:
+                                    print(f"⚠️  電流值超出範圍 ({_NOMINAL_MIN}-{_NOMINAL_MAX}A): {current_amps}A")
                                     continue
                                 
                                 # 轉換為模組和通道

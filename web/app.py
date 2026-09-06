@@ -67,8 +67,9 @@ from caparoc_ip_core import (  # noqa: E402
 import caparoc_http  # noqa: E402
 import app_config  # noqa: E402
 from logging_manager import cleanup_old_logs as _cleanup_old_logs  # noqa: E402
-# 前端資源 cache-busting 版號的唯一真相來源（原本手寫在 index.html 兩處，見 src/version.py）
-from version import ASSET_VERSION  # noqa: E402
+# 版號的唯一真相來源（見 src/version.py）：ASSET_VERSION 供前端資源 cache-busting
+# （原本手寫在 index.html 兩處），APP_VERSION 供 OpenAPI 的 info.version。
+from version import ASSET_VERSION, __version__ as APP_VERSION  # noqa: E402
 
 # 同時只允許一次網段掃描：掃描會開 32 條探測執行緒，兩個分頁同時按會互相干擾
 _discover_lock = threading.Lock()
@@ -223,7 +224,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="CAPAROC Web UI",
     description="CAPAROC 電子斷路器遠端控制介面",
-    version="4.0.0",
+    version=APP_VERSION,
     lifespan=lifespan,
 )
 
@@ -661,10 +662,11 @@ def channel_off(channel_id: int):
 
 @app.post("/api/channel/{channel_id}/nominal")
 def set_nominal(channel_id: int, current_amps: float = Query(...)):
-    """設定通道額定電流（1-based 全域通道編號，1-20 A 整數）。"""
+    """設定通道額定電流（1-based 全域通道編號，範圍見 config.json）。"""
     amps_int = int(round(current_amps))
-    if amps_int < 1 or amps_int > 20:
-        raise HTTPException(status_code=422, detail="額定電流範圍 1–20 A")
+    if amps_int < _NOMINAL_MIN or amps_int > _NOMINAL_MAX:
+        raise HTTPException(status_code=422,
+                            detail=f"額定電流範圍 {_NOMINAL_MIN}–{_NOMINAL_MAX} A")
     if _DEMO_MODE:
         return {"success": True, "channel": channel_id, "nominal_amps": amps_int}
     if not backend.is_connected:
@@ -692,8 +694,9 @@ async def set_nominal_batch(req: NominalBatchRequest):
     8 通道最壞情況要等 24 秒，期間 WebSocket 推送會被 _cip_lock 卡住。
     """
     amps_int = int(round(req.current_amps))
-    if amps_int < 1 or amps_int > 20:
-        raise HTTPException(status_code=422, detail="額定電流範圍 1–20 A")
+    if amps_int < _NOMINAL_MIN or amps_int > _NOMINAL_MAX:
+        raise HTTPException(status_code=422,
+                            detail=f"額定電流範圍 {_NOMINAL_MIN}–{_NOMINAL_MAX} A")
     if not req.channel_ids:
         raise HTTPException(status_code=422, detail="未指定通道")
     if _DEMO_MODE:

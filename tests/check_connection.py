@@ -13,6 +13,21 @@ from pathlib import Path
 # 添加 src 目錄到路徑（本檔在 tests/ 底下，須往上一層才是專案根）
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+# 必須早於任何 print：本檔滿是 emoji，cp950 主控台會炸 UnicodeEncodeError
+from console_io import force_safe_stdio  # noqa: E402
+
+force_safe_stdio()
+
+
+def _default_ip():
+    """預設目標 IP：優先讀 config.json，讀不到才用硬編後援。"""
+    try:
+        import app_config
+        return app_config.get('device', 'default_ip')
+    except Exception:
+        return "192.168.50.111"
+
+
 def check_ping(host):
     """檢查網路連通性 (ping)"""
     import subprocess
@@ -98,34 +113,32 @@ def check_device_connection(host):
         from pycomm3 import CIPDriver
         
         print(f"      建立連接...")
-        driver = CIPDriver(host)
-        
-        print(f"      讀取 Identity Object...")
-        response = driver.generic_message(
-            service=0x01,  # Get Attributes All
-            class_code=0x01,  # Identity Object
-            instance=0x01,
-            connected=False
-        )
-        
-        if response and not (hasattr(response, 'error') and response.error):
-            print(f"      ✅ CIP 連接成功!")
-            
-            # 嘗試解析 Identity 資訊
-            if hasattr(response, 'value') and response.value:
+        # 必須進入 context manager 才會真正開啟 CIP session，
+        # 否則 generic_message() 會以「failed to send message」失敗（backend 走的也是這條）
+        with CIPDriver(host) as driver:
+            # CAPAROC **不支援**標準 Identity Object (Class 0x01)——讀它會回
+            # 「Too much data」。與 backend.check_device_connection() 一致，
+            # 改讀 Input Assembly (Class 0x04 / instance 0x65) 驗證連線。
+            print(f"      讀取 Input Assembly...")
+            response = driver.generic_message(
+                service=0x0E,
+                class_code=0x04,
+                instance=0x65,
+                attribute=3,
+                connected=False
+            )
+
+            if response and hasattr(response, 'value') and len(response.value) >= 6:
                 data = response.value
-                if len(data) >= 4:
-                    vendor_id = int.from_bytes(data[0:2], 'little')
-                    device_type = int.from_bytes(data[2:4], 'little')
-                    print(f"      Vendor ID: 0x{vendor_id:04X}")
-                    print(f"      Device Type: 0x{device_type:04X}")
-            
-            driver.close()
-            return True
-        else:
-            error = response.error if hasattr(response, 'error') else '未知錯誤'
+                print(f"      ✅ CIP 連接成功!")
+                module_count = data[1]
+                voltage = int.from_bytes(data[4:6], 'little') / 100.0
+                print(f"      模組數量: {module_count}（共 {module_count * 4} 通道）")
+                print(f"      系統電壓: {voltage:.1f}V")
+                return True
+
+            error = getattr(response, 'error', None) or '設備無回應或 Input Assembly 讀取失敗'
             print(f"      ❌ CIP 連接失敗: {error}")
-            driver.close()
             return False
             
     except Exception as e:
@@ -138,8 +151,8 @@ def main():
     print("🔍 CAPAROC 連接診斷工具")
     print("="*60)
     
-    # 設備 IP
-    device_ip = "192.168.2.111"
+    # 設備 IP：命令列優先，其次 config.json 的 device.default_ip
+    device_ip = sys.argv[1] if len(sys.argv) > 1 else _default_ip()
     print(f"\n目標設備: {device_ip}")
     
     # 執行檢查
@@ -176,7 +189,8 @@ def main():
     if passed == total:
         print("✅ 所有檢查通過! 設備連接正常")
         print("\n你可以運行:")
-        print("  python example_main_power_control.py")
+        print("  python web/app.py              # Web UI（瀏覽器操作）")
+        print("  python src/caparoc_controller.py   # CLI")
     else:
         print("❌ 部分檢查失敗")
         print("\n💡 建議:")
@@ -185,7 +199,7 @@ def main():
             print("\n1. 網路連通性問題:")
             print("   - 檢查網路線是否插好")
             print("   - 檢查設備電源是否開啟")
-            print("   - 確認 IP 位址正確: 192.168.2.111")
+            print(f"   - 確認 IP 位址正確: {device_ip}")
             print("   - 檢查電腦與設備是否在同一網段")
         
         if not results['port']:

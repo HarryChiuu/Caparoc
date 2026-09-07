@@ -1379,7 +1379,7 @@ createApp({
                 if (!el) continue;
                 const modChannels = channelsByModule.value[mod] || [];
                 const datasets = modChannels.map((ch, i) => ({
-                    label: `CH${ch.channel}`,
+                    label: `Ch ${ch.channel}`,
                     data: (_chartHistory.channels[ch.id] || []).slice(-n),
                     borderColor: CHART_COLORS[i % CHART_COLORS.length],
                     backgroundColor: 'transparent',
@@ -1425,7 +1425,7 @@ createApp({
                 const mod = parseInt(modStr);
                 modChart.data.labels = slice.labels;
                 for (const ch of (channelsByModule.value[mod] || [])) {
-                    const ds = modChart.data.datasets.find(d => d.label === `CH${ch.channel}`);
+                    const ds = modChart.data.datasets.find(d => d.label === `Ch ${ch.channel}`);
                     if (ds) ds.data = (_chartHistory.channels[ch.id] || []).slice(-n);
                 }
                 modChart.update('none');
@@ -1438,7 +1438,7 @@ createApp({
             if (!ch) return;
             const modChart = _moduleCharts[ch.module];
             if (!modChart) return;
-            const ds = modChart.data.datasets.find(d => d.label === `CH${ch.channel}`);
+            const ds = modChart.data.datasets.find(d => d.label === `Ch ${ch.channel}`);
             if (ds) { ds.hidden = !chartChannelVisible[chId]; modChart.update('none'); }
         }
 

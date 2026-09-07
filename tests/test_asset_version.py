@@ -17,6 +17,7 @@
 不需要實機、不需要網路。
 """
 import re
+import subprocess
 import sys
 import asyncio
 import importlib
@@ -153,6 +154,45 @@ def test_frozen_without_build_info_reports_unknown_not_foreign_repo():
         importlib.reload(_version)
 
 
+def test_dev_mode_ignores_stale_build_info_file():
+    """
+    開發模式必須**無視** `src/_build_info.txt`，一律以即時 git 為準。
+
+    這個檔案是打包產物，打包完沒有人會清掉它——而且它在 .gitignore 裡，
+    連 `git status` 都看不見。曾經的行為是「檔案優先於 git」，結果是只要
+    打包過一次，開發模式的 hash 就永遠凍結在那一次，之後再 commit 幾次
+    畫面都不變，還一直掛著當時的 `-dirty`。
+
+    凍結的 hash 比沒有 hash 更糟：hash 的唯一用途是定位「現在跑的是哪份
+    程式碼」，而它會**看起來可信地說謊**。
+    """
+    real = _version._build_info_path()
+    saved = real.read_text(encoding="utf-8") if real.exists() else None
+    try:
+        real.write_text("deadbee-dirty", encoding="utf-8")
+        importlib.reload(_version)
+        assert _version.BUILD_HASH != "deadbee-dirty", (
+            "開發模式讀到了 _build_info.txt——打包過一次後 hash 就會永遠凍結"
+        )
+        # 不只是「不等於」：應該真的是當下的 HEAD
+        head = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(Path(__file__).resolve().parent),
+            capture_output=True, text=True, timeout=10,
+        )
+        if head.returncode == 0 and head.stdout.strip():
+            assert _version.BUILD_HASH == head.stdout.strip(), (
+                f"開發模式應回報即時 HEAD {head.stdout.strip()}，"
+                f"實際是 {_version.BUILD_HASH}"
+            )
+    finally:
+        if saved is None:
+            real.unlink(missing_ok=True)
+        else:
+            real.write_text(saved, encoding="utf-8")
+        importlib.reload(_version)
+
+
 def test_version_string_contains_version_and_hash():
     """開發模式下（repo 內）VERSION_STRING 應同時含版號與 hash。"""
     assert _version.__version__ in _version.VERSION_STRING
@@ -167,5 +207,6 @@ if __name__ == "__main__":
     test_asset_version_excludes_build_hash()
     test_frozen_build_info_resolves_to_embedded_resource()
     test_frozen_without_build_info_reports_unknown_not_foreign_repo()
+    test_dev_mode_ignores_stale_build_info_file()
     test_version_string_contains_version_and_hash()
     print("PASS — 前端資源版號單一真相來源正常")

@@ -79,7 +79,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "4.16.5"
+__version__ = "4.16.6"
 
 # 前端靜態資源的 cache-busting 版號。目前與應用程式版本一致；
 # 若日後需要在不進主版號的情況下強制前端更新，可在此獨立調整。
@@ -108,26 +108,32 @@ def _read_build_hash() -> str:
     """
     取得建置當下的 git commit hash（短格式）。
 
-    兩段式解析，順序不可調換：
+    來源依情境而定，**不是固定順序**：
 
-      1. `_build_info.txt`——打包時寫入。**frozen 環境只有這條路可走**，
-         因為 exe 裡沒有 .git 目錄，使用者的機器上也不會有這個 repo。
-      2. `git rev-parse`——開發模式的即時查詢，省去每次改碼都要重跑腳本。
+      · frozen：只讀 `_build_info.txt`。exe 裡沒有 .git，使用者機器上也不會有
+        這個 repo；而且 exe 可能剛好被放在某個無關的 git 專案底下，去戳 git
+        會回報出一個完全不相干的 hash。
+      · 開發模式：只問 `git rev-parse`，**刻意不讀 `_build_info.txt`**。
+
+    ⚠️ 開發模式為什麼要跳過 `_build_info.txt`：
+    那個檔案是**打包產物**，由 `packaging/write_build_info.py` 寫進原始碼樹，
+    打包完不會有人清掉（它在 .gitignore 裡，連 `git status` 都看不到它）。
+    先前這裡讓檔案優先於 git，結果是**只要打包過一次，開發模式的 hash 就永遠
+    凍結在當時那一次**——之後不管再 commit 幾次，畫面上都還是舊 hash，
+    甚至一直掛著打包當下的 `-dirty` 標記。而 hash 存在的唯一理由就是定位
+    「現在跑的是哪份程式碼」，凍結的 hash 比沒有 hash 更糟：它會說謊。
+    開發模式下 git 本來就在，即時查詢才是正確答案。
 
     兩者都失敗時回 "unknown" 而非 raise：版號顯示不到不該讓程式起不來，
     這支模組在 import 期間就會被呼叫（見下方 BUILD_HASH）。
     """
-    info_path = _build_info_path()
-    try:
-        text = info_path.read_text(encoding="utf-8").strip()
-        if text:
-            return text
-    except OSError:
-        pass
-
-    # frozen 環境沒有 .git，也不該去戳使用者機器上的任何 repo：exe 可能剛好被
-    # 放在某個無關的 git 專案底下，那會回報出一個完全不相干的 hash。
     if getattr(sys, "frozen", False):
+        try:
+            text = _build_info_path().read_text(encoding="utf-8").strip()
+            if text:
+                return text
+        except OSError:
+            pass
         return "unknown"
 
     try:
@@ -136,7 +142,7 @@ def _read_build_hash() -> str:
         # 被佔用），不能讓它卡死程式啟動。
         out = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
-            cwd=info_path.parent,
+            cwd=Path(__file__).resolve().parent,
             capture_output=True, text=True, timeout=3,
         )
         if out.returncode == 0 and out.stdout.strip():

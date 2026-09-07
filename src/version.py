@@ -79,7 +79,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "4.16.4"
+__version__ = "4.16.5"
 
 # 前端靜態資源的 cache-busting 版號。目前與應用程式版本一致；
 # 若日後需要在不進主版號的情況下強制前端更新，可在此獨立調整。

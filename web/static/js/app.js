@@ -407,6 +407,11 @@ createApp({
 
         const ipCurrent = ref(null);            // 設備目前網路設定（0xF5 Attr1/3/5）
         const ipCurrentRefreshing = ref(false);
+        // 「目前網路設定」原本是獨立區塊，與「變更控制模組裝置IP」的表單四個欄位完全重疊。
+        // 改為該區塊標題旁的就地展開：預設收合（多數人是來改 IP 的，不是來看的），
+        // 需要對照舊值時展開，仍留在同一個區塊內，不必上下捲。
+        // 注意 ipCurrent 本身仍會在進頁時讀取（它同時負責預填表單），與這個開關無關。
+        const netCurOpen = ref(false);
         const ipScanBusy = ref(false);
         const ipScanResult = ref(null);         // { devices, via, broadcasts }
         const ipScanError = ref('');
@@ -1578,7 +1583,7 @@ createApp({
             setChartWindow, toggleChartPause, toggleChannelVisible, jumpToLive,
             doCloseTab, isShuttingDown,
             // IP 設定頁
-            ipCurrent, ipCurrentRefreshing, ipScanBusy, ipScanResult, ipScanError,
+            ipCurrent, ipCurrentRefreshing, netCurOpen, ipScanBusy, ipScanResult, ipScanError,
             ipIfaces, ipIfaceSel, fetchIfaces,
             macBusy, macList, macError, rescueMac, rescueIp,
             rescueSubnet, rescueGateway, rescueBusy, rescueFeedback,

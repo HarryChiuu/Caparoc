@@ -19,7 +19,7 @@ conda activate caparoc
 # 安裝依賴
 pip install -r requirements.txt
 
-# 驗證環境可用（應輸出 171 passed，不需連接設備）
+# 驗證環境可用（應輸出 81 passed，不需連接設備）
 python -m pytest
 ```
 
@@ -101,6 +101,10 @@ uvicorn web.app:app --port 8001    # ❌ 完全忽略 web.port，須自行帶 --
 ---
 
 ## 📚 文件導覽
+
+> 另有 **[docs/README.md](docs/README.md)** 提供更完整的目錄導覽，
+> 含 `vendor/`（原廠 EDS 與手冊）、`history/`（過時文件歸檔）、
+> `diagrams/`（架構圖）三個子目錄的說明。
 
 ### 用戶文件
 - **[使用者指南](docs/USER_GUIDE.md)** - Web UI 與 CLI 完整操作說明

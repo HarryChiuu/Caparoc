@@ -1696,8 +1696,8 @@ exe 若放在唯讀位置（無管理員權限的 `Program Files`、唯讀網路
 - [x] `web/app.py`、`caparoc_controller.py` 改為 `from version import __version__`
       （`app.py` 另保留 `ASSET_VERSION` 供前端快取，兩者用途不同故分開 import）
 - [x] 驗證：`GET /openapi.json` 的 `info.version` 回 `4.15.0`、CLI 橫幅印 `v4.15.0`
-- [ ] Web UI 系統狀態頁顯示版本號（5.6 原本就列了，未做）
-- [ ] `--version` 命令列參數（5.6 原本就列了，未做）
+- [x] Web UI 系統狀態頁顯示版本號（2026-09-07 完成，詳見 5.6）
+- [x] `--version` 命令列參數（2026-09-07 完成，詳見 5.6）
 
 ##### 🟡 建議 ⑤ — 額定電流上下限硬編 ✅ 已修（2026-09-06）
 

@@ -115,17 +115,19 @@
                                 <div class="ch-card" v-for="ch in channelsByModule[mod]" :key="ch.id"
                                     :class="[cardClass(ch), !state.connected ? 'stale' : '', channelToggleError[ch.id] ? 'toggle-err' : '']">
                                     <div class="ch-top">
-                                        <span class="ch-name">Ch{{ ch.channel }}</span>
-                                        <!-- 標籤在儀表板上唯讀顯示：卡片已有電流／長條／額定／旗標四層資訊，
-                                             再塞一個常駐輸入框會過擠。編輯集中在「通道設定」頁。 -->
-                                        <span class="ch-label" v-if="channelLabels[ch.id]"
-                                            :title="channelLabels[ch.id]">{{ channelLabels[ch.id] }}</span>
+                                        <span class="ch-name">Ch {{ ch.channel }}</span>
                                         <button class="toggle-btn" :class="ch.on ? 'is-on' : 'is-off'"
                                             @click="toggleCh(ch)" :disabled="!state.connected || channelToggling[ch.id]"
                                             :title="channelToggleError[ch.id] ? '操作失敗，請確認設備連線' : ''">
                                             {{ ch.on ? '關閉' : '開啟' }}
                                         </button>
                                     </div>
+                                    <!-- 標籤自成一行：與 Ch/按鈕擠同一列時，卡片只有 ~200px 寬，
+                                         標籤上限 32 字幾乎必定被截成 ellipsis，等於命名了也看不到。
+                                         唯讀顯示——卡片已有電流／長條／額定／旗標四層資訊，再塞
+                                         常駐輸入框會過擠；編輯集中在「通道設定」頁。 -->
+                                    <div class="ch-label" v-if="channelLabels[ch.id]"
+                                        :title="channelLabels[ch.id]">{{ channelLabels[ch.id] }}</div>
                                     <div class="ch-current">{{ fmt(ch.current_amps) }} <span class="unit">A</span></div>
                                     <div class="bar-wrap">
                                         <div class="bar-fill" :style="{ width: barPct(ch) + '%' }"
@@ -724,7 +726,7 @@
                                     </td>
                                 </tr>
                                 <tr>
-                                    <td>主機名稱</td>
+                                    <td>控制模組名稱</td>
                                     <td>{{ webifInfo.powermodule?.dnsname || '—' }}</td>
                                 </tr>
                                 <tr>
@@ -1100,7 +1102,7 @@
                         <div v-if="!networkInfo && state.connected" class="hint-text">讀取中...</div>
                         <table v-else-if="networkInfo" class="net-info-table">
                             <tr>
-                                <td>主機名稱</td>
+                                <td>控制模組名稱</td>
                                 <td>{{ networkInfo.hostname || '—' }}</td>
                             </tr>
                             <tr>

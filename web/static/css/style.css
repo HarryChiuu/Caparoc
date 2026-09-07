@@ -592,12 +592,21 @@ code {
    32 字的標籤幾乎必定被截斷。獨立一行後仍限一行，但可用寬度是整張卡片。
    ch-top 的 margin-bottom 交給這裡接手，沒有標籤時不留空隙。 */
 .ch-label {
-    font-size: 0.78rem;
+    /* 與模組標頭的「4 通道」同一套 chip 語彙：灰底圓角，一眼看出是附註而非數值。
+       inline-block + max-width 讓底色只包住文字本身（不是整行通欄），
+       同時保留超長標籤的 ellipsis。 */
+    display: inline-block;
+    max-width: 100%;
+    font-size: 0.72rem;
+    font-weight: 500;
     color: var(--text-dim);
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--hover);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    margin: -4px 0 8px;
+    margin: -2px 0 8px;
 }
 
 /* 沒有標籤時由 .ch-top 自己把按鈕推到右邊——比用 :has() 判斷有無標籤穩妥，

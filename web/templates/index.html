@@ -236,7 +236,7 @@
                                         <label v-for="ch in channelsByModule[mod]" :key="ch.id" class="ch-check-label">
                                             <input type="checkbox" :checked="chartChannelVisible[ch.id] !== false"
                                                 @change="toggleChannelVisible(ch.id)" />
-                                            <span>CH{{ ch.channel }}</span>
+                                            <span>Ch {{ ch.channel }}</span>
                                         </label>
                                     </div>
                                 </div>
@@ -335,7 +335,7 @@
                                     </thead>
                                     <tbody>
                                         <tr v-for="ch in channelsByModule[mod]" :key="ch.id">
-                                            <td class="td-ch">CH{{ ch.channel }}</td>
+                                            <td class="td-ch">Ch {{ ch.channel }}</td>
                                             <td class="td-label">
                                                 <!-- 狀態收進輸入框內（右側小圖示），不佔版面也不改列高。
                                                      190px 的欄寬放不下「輸入框 + 文字訊息」並排，
@@ -845,7 +845,7 @@
                                     </thead>
                                     <tbody>
                                         <tr v-for="c in m.channels_data" :key="c.channel">
-                                            <td>CH{{ c.channel }}</td>
+                                            <td>Ch {{ c.channel }}</td>
                                             <td class="td-led">
                                                 <span class="led-dot led-lg" :class="'led-' + (c.led || 'off')"
                                                     :title="c.led || '—'"></span>

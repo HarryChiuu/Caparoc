@@ -1456,6 +1456,88 @@ code {
     font-size: 0.84rem;
 }
 
+/* 掃描無結果時的檢查清單。
+   .placeholder 本身是置中的——那適合一兩句話，但條列文字置中會很難讀，
+   所以這裡把清單改回靠左，並收窄行寬避免在寬螢幕上拉成一長條。 */
+.scan-empty {
+    padding-bottom: 32px;
+}
+
+.scan-hint-list {
+    max-width: 620px;
+    margin: 14px auto 0;
+    padding-left: 22px;
+    text-align: left;
+    font-size: 0.84rem;
+    line-height: 1.7;
+    color: var(--text-dim);
+}
+
+.scan-hint-list li {
+    margin-bottom: 7px;
+}
+
+.scan-hint-list strong {
+    color: var(--text);
+}
+
+.scan-hint-list em {
+    font-style: normal;
+    color: var(--accent);
+}
+
+/* 掃描區塊開頭的適用範圍說明：設備沒有 IP 的人會一直重掃，
+   要在他們按下去之前就講清楚這支工具找不到那種設備。 */
+.scope-note {
+    background: rgba(90, 160, 255, 0.07);
+    border-left: 3px solid var(--accent);
+    padding: 9px 12px;
+    border-radius: 0 6px 6px 0;
+}
+
+.scope-note a {
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.scope-note a:hover {
+    color: var(--accent-hover);
+}
+
+/* 掃描失敗後的替代路徑：排查清單走完仍找不到時的出路 */
+.scan-alt {
+    max-width: 620px;
+    margin: 18px auto 0;
+    padding: 14px 16px;
+    text-align: left;
+    background: rgba(90, 160, 255, 0.07);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.scan-alt-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text);
+    margin: 0 0 6px;
+}
+
+.scan-alt-desc {
+    font-size: 0.83rem;
+    line-height: 1.65;
+    color: var(--text-dim);
+    margin: 0 0 12px;
+}
+
+/* 救援面板內的 port 67 占用警告 */
+.warn-inline {
+    background: rgba(250, 170, 0, 0.10);
+    border-left: 3px solid var(--warn);
+    padding: 9px 12px;
+    border-radius: 0 6px 6px 0;
+}
+
 /* 斷線資料凍結提示橫幅 */
 .stale-banner {
     background: rgba(250, 170, 0, 0.10);

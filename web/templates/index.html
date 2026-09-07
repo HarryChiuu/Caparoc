@@ -1048,8 +1048,12 @@
                                         </tr>
                                     </tbody>
                                 </table>
+                                <!-- 這裡是連線頁的精簡版；完整檢查清單在「初始設定」頁的掃描區塊。
+                                     先提實體層：Link 燈不亮的話後面幾項都不用查。 -->
                                 <p class="hint-text" v-else>
-                                    未發現設備。請確認設備已上電、與本機同網段；多網卡環境請指定正確的掃描網卡。
+                                    未發現設備。請先<strong>重新插拔網路線兩端</strong>並確認網口燈號會亮；
+                                    再確認設備已上電、與本機同網段；多網卡環境請指定正確的掃描網卡。
+                                    設備若被切成 DHCP 而失聯，請至「初始設定」頁使用 DHCP 失聯救援。
                                 </p>
                             </template>
                         </div>
@@ -1097,6 +1101,12 @@
                         <h2>搜尋設備</h2>
                         <p class="hint-text">
                             以 EtherNet/IP 廣播尋找網路上的 CAPAROC；無回應時自動改查 ARP 表。此功能不需先連線。
+                        </p>
+                        <!-- 設備沒有 IP 的人會一直重掃——那永遠不會成功，
+                             要在他們按下去之前就指路。 -->
+                        <p class="hint-text scope-note">
+                            ℹ️ 只找得到<strong>已有 IP 位址</strong>的設備。全新設備請用
+                            <a href="#" @click.prevent="goToRescue">全新設備初始設定</a>。
                         </p>
 
                         <div class="conn-form-block">
@@ -1153,144 +1163,50 @@
                                     </tr>
                                 </tbody>
                             </table>
-                            <div v-else class="placeholder">
+                            <!-- 清單只寫「做什麼」，不解釋原理——原理屬於技術文件。
+                                 由實體往上排：最常見、最好查的在前面。 -->
+                            <div v-else class="placeholder scan-empty">
                                 <div class="placeholder-icon">🔍</div>
                                 <div class="placeholder-title">未發現設備</div>
-                                <div class="placeholder-desc">請確認設備已上電且與本機在同一網段</div>
-                            </div>
-                        </div>
-                    </section>
+                                <div class="placeholder-desc">請依序嘗試：</div>
+                                <ol class="scan-hint-list">
+                                    <li><strong>重新插拔設備網路線兩端</strong>，確認網口燈號會亮。</li>
+                                    <li>確認設備電源已開啟。</li>
+                                    <li>上方網卡改選設備實際接的那一張，再掃一次。</li>
+                                </ol>
 
-                    <!-- 2. 目前網路設定（需連線） -->
-                    <section class="panel">
-                        <h2>
-                            目前網路設定
-                            <span v-if="!state.connected && ipCurrent" class="net-info-stale">（上次連線資訊）</span>
-                            <button v-if="state.connected" class="btn-refresh" @click="refreshIpCurrent"
-                                :disabled="ipCurrentRefreshing" title="重新從設備讀取">↻</button>
-                        </h2>
-                        <div v-if="!state.connected && !ipCurrent" class="placeholder">
-                            <div class="placeholder-icon">🌐</div>
-                            <div class="placeholder-title">尚未連線</div>
-                            <div class="placeholder-desc">請先連線至設備，或用上方「搜尋設備」找出設備 IP</div>
-                        </div>
-                        <template v-else>
-                            <div v-if="!state.connected" class="stale-banner">⚠ 資料已停止更新，顯示斷線前最後資料</div>
-                            <div v-if="!ipCurrent && state.connected" class="hint-text">讀取中...</div>
-                            <table v-else-if="ipCurrent" class="net-info-table">
-                                <tr>
-                                    <td>IP 取得方式</td>
-                                    <td>{{ ipCurrent.config_control_str || '—' }}</td>
-                                </tr>
-                                <tr>
-                                    <td>IP 位址</td>
-                                    <td>{{ ipCurrent.ip || '—' }}</td>
-                                </tr>
-                                <tr>
-                                    <td>子網路遮罩</td>
-                                    <td>{{ ipCurrent.subnet || '—' }}</td>
-                                </tr>
-                                <tr>
-                                    <td>預設閘道</td>
-                                    <td>{{ (ipCurrent.gateway && ipCurrent.gateway !== '0.0.0.0') ? ipCurrent.gateway : '—' }}</td>
-                                </tr>
-                            </table>
-                            <p class="err-msg" v-if="ipCurrent && ipCurrent.error">{{ ipCurrent.error }}</p>
-                        </template>
-                    </section>
-
-                    <!-- 3. 變更設備 IP（需連線） -->
-                    <section class="panel" v-if="state.connected">
-                        <h2>變更設備 IP</h2>
-
-                        <label class="field-label">設定方式</label>
-                        <div class="radio-row">
-                            <label><input type="radio" value="static" v-model="ipMode" /> 靜態 IP</label>
-                            <label><input type="radio" value="dhcp" v-model="ipMode" /> DHCP</label>
-                        </div>
-
-                        <template v-if="ipMode === 'static'">
-                            <div class="form-grid">
-                                <div>
-                                    <label class="field-label">IP 位址</label>
-                                    <input v-model="ipForm.ip" placeholder="192.168.50.111" />
-                                </div>
-                                <div>
-                                    <label class="field-label">子網路遮罩</label>
-                                    <input v-model="ipForm.subnet" placeholder="255.255.255.0" />
-                                </div>
-                                <div>
-                                    <label class="field-label">預設閘道（可留空）</label>
-                                    <input v-model="ipForm.gateway" placeholder="0.0.0.0" />
-                                </div>
-                            </div>
-                            <p class="hint-text" v-if="ipSubnetWarning">{{ ipSubnetWarning }}</p>
-                        </template>
-
-                        <div class="stale-banner" v-else>
-                            ⚠ 切換為 DHCP 前請先確認：<b>這個網段上真的有 DHCP server</b>。
-                            若設備直連電腦或網段沒有 DHCP server，設備會拿不到位址而<b>完全失聯</b>，
-                            屆時只能用 CLI 的迷你 DHCP server 救回：
-                            <code>python src/caparoc_ip_config.py</code> → [2] 新裝置初始設定（需設備 MAC）。
-                            <br />建議先記下設備 MAC（見上方掃描結果）再切換。
-                        </div>
-
-                        <div class="action-row">
-                            <button class="btn btn-danger" @click="openIpConfirm" :disabled="ipApplyBusy">
-                                {{ ipApplyBusy ? '處理中…' : (ipMode === 'static' ? '套用靜態 IP' : '切換為 DHCP') }}
-                            </button>
-                            <span class="feedback-msg" :class="ipApplyFeedback.ok ? 'ok' : 'err'"
-                                v-if="ipApplyFeedback.msg">{{ ipApplyFeedback.msg }}</span>
-                        </div>
-                    </section>
-
-                    <!-- 3.5 主機名稱（CIP 0xF5 Attr 6）-->
-                    <section class="panel">
-                        <h2>
-                            主機名稱
-                            <button v-if="state.connected" class="btn-refresh" @click="fetchHostname"
-                                :disabled="hostnameBusy" title="重新從設備讀取">↻</button>
-                        </h2>
-                        <p class="hint-text">
-                            寫入設備本身（CIP TCP/IP Object），不是本機資料——換一台電腦連線也看得到同樣的名稱。
-                            與「通道設定」頁的通道名稱不同，那些只存在這台電腦。
-                        </p>
-
-                        <div v-if="!state.connected" class="hint-text">請先連線至設備</div>
-                        <template v-else>
-                            <div class="conn-form-block">
-                                <label class="field-label">名稱</label>
-                                <div class="conn-form">
-                                    <input type="text" v-model="hostnameInput" maxlength="64"
-                                        placeholder="例如 caparoc1"
-                                        :disabled="hostnameBusy" @keyup.enter="applyHostname" />
-                                    <button class="btn" @click="applyHostname"
-                                        :disabled="hostnameBusy || hostnameInput.trim() === hostnameCurrent">
-                                        {{ hostnameBusy ? '寫入中…' : '寫入設備' }}
+                                <div class="scan-alt">
+                                    <p class="scan-alt-title">還是找不到？</p>
+                                    <p class="scan-alt-desc">
+                                        設備可能還沒有 IP 位址（全新設備，或被切成 DHCP）。
+                                        這種情況掃描找不到它，請改用下方功能。
+                                    </p>
+                                    <button class="btn" @click="goToRescue">
+                                        🚑 改用 DHCP 失聯救援
                                     </button>
                                 </div>
-                                <p class="hint-text">
-                                    僅限 ASCII（英數與 <code>-</code> <code>_</code> 等），上限 64 字元。
-                                    目前設備上的名稱：<strong>{{ hostnameCurrent || '（未設定）' }}</strong>
-                                </p>
-                                <p class="feedback-msg"
-                                    :class="hostnameFeedback.hint ? 'hint' : (hostnameFeedback.ok ? 'ok' : 'err')"
-                                    v-if="hostnameFeedback.msg">{{ hostnameFeedback.msg }}</p>
                             </div>
-                        </template>
+                        </div>
                     </section>
 
-                    <!-- 4. 失聯設備救援（進階／例外流程，預設收合） -->
-                    <details class="panel adv-panel">
+                    <!-- 2. 失聯設備救援 / 全新設備初始設定
+                         **刻意緊接在「搜尋設備」之後**：會用到這裡的人正是掃不到設備的人，
+                         原本排在最後面，前面隔著三個「需先連線」的區塊——而他們正好連不上，
+                         等於把出路藏在他們到不了的地方。
+                         ref 供上方掃描失敗時的「改用 DHCP 失聯救援」按鈕展開並捲過來 -->
+                    <details class="panel adv-panel" ref="rescuePanel">
                         <summary>
-                            找不到設備？（DHCP 失聯救援）
-                            <span class="summary-hint">設備切成 DHCP 卻拿不到位址時用這裡救回</span>
+                            找不到設備？（DHCP 失聯救援 / 全新設備初始設定）
+                            <span class="summary-hint">上方掃描找不到、或設備還沒有 IP 時用這裡</span>
                         </summary>
 
                         <p class="hint-text">
-                            設備切成 DHCP、但網段上沒有 DHCP server 時，它拿不到位址，掃描與 ARP 都找不到它 ——
-                            但它會持續送出 DHCP Discover 廣播。這裡監聽該廣播取得設備 MAC，再指派一個 IP 給它並固化為靜態 IP。
-                            （等同 CLI 的「[2] 新裝置初始設定」）
+                            適用於<strong>全新設備</strong>，或設備<strong>還沒有 IP 位址</strong>
+                            （上方掃描找不到它）。找到後可直接指派 IP。
+                        </p>
+                        <p class="hint-text warn-inline">
+                            ⚠️ 請先<strong>重新插拔設備網路線</strong>再按下方按鈕——設備要接上網路
+                            才會送出訊號。另外請關閉 CAPAROC 命令列版本與其他 BootP/DHCP 工具。
                         </p>
 
                         <div class="action-row">
@@ -1353,6 +1269,125 @@
                             <p class="hint-text">按下後最長等 2 分鐘讓設備送出 DHCP 請求。</p>
                         </template>
                     </details>
+                    <!-- 3. 目前網路設定（需連線） -->
+                    <section class="panel">
+                        <h2>
+                            目前網路設定
+                            <span v-if="!state.connected && ipCurrent" class="net-info-stale">（上次連線資訊）</span>
+                            <button v-if="state.connected" class="btn-refresh" @click="refreshIpCurrent"
+                                :disabled="ipCurrentRefreshing" title="重新從設備讀取">↻</button>
+                        </h2>
+                        <div v-if="!state.connected && !ipCurrent" class="placeholder">
+                            <div class="placeholder-icon">🌐</div>
+                            <div class="placeholder-title">尚未連線</div>
+                            <div class="placeholder-desc">請先連線至設備，或用上方「搜尋設備」找出設備 IP</div>
+                        </div>
+                        <template v-else>
+                            <div v-if="!state.connected" class="stale-banner">⚠ 資料已停止更新，顯示斷線前最後資料</div>
+                            <div v-if="!ipCurrent && state.connected" class="hint-text">讀取中...</div>
+                            <table v-else-if="ipCurrent" class="net-info-table">
+                                <tr>
+                                    <td>IP 取得方式</td>
+                                    <td>{{ ipCurrent.config_control_str || '—' }}</td>
+                                </tr>
+                                <tr>
+                                    <td>IP 位址</td>
+                                    <td>{{ ipCurrent.ip || '—' }}</td>
+                                </tr>
+                                <tr>
+                                    <td>子網路遮罩</td>
+                                    <td>{{ ipCurrent.subnet || '—' }}</td>
+                                </tr>
+                                <tr>
+                                    <td>預設閘道</td>
+                                    <td>{{ (ipCurrent.gateway && ipCurrent.gateway !== '0.0.0.0') ? ipCurrent.gateway : '—' }}</td>
+                                </tr>
+                            </table>
+                            <p class="err-msg" v-if="ipCurrent && ipCurrent.error">{{ ipCurrent.error }}</p>
+                        </template>
+                    </section>
+
+                    <!-- 4. 變更設備 IP（需連線） -->
+                    <section class="panel" v-if="state.connected">
+                        <h2>變更設備 IP</h2>
+
+                        <label class="field-label">設定方式</label>
+                        <div class="radio-row">
+                            <label><input type="radio" value="static" v-model="ipMode" /> 靜態 IP</label>
+                            <label><input type="radio" value="dhcp" v-model="ipMode" /> DHCP</label>
+                        </div>
+
+                        <template v-if="ipMode === 'static'">
+                            <div class="form-grid">
+                                <div>
+                                    <label class="field-label">IP 位址</label>
+                                    <input v-model="ipForm.ip" placeholder="192.168.50.111" />
+                                </div>
+                                <div>
+                                    <label class="field-label">子網路遮罩</label>
+                                    <input v-model="ipForm.subnet" placeholder="255.255.255.0" />
+                                </div>
+                                <div>
+                                    <label class="field-label">預設閘道（可留空）</label>
+                                    <input v-model="ipForm.gateway" placeholder="0.0.0.0" />
+                                </div>
+                            </div>
+                            <p class="hint-text" v-if="ipSubnetWarning">{{ ipSubnetWarning }}</p>
+                        </template>
+
+                        <div class="stale-banner" v-else>
+                            ⚠ 切換為 DHCP 前請先確認：<b>這個網段上真的有 DHCP server</b>。
+                            若設備直連電腦或網段沒有 DHCP server，設備會拿不到位址而<b>完全失聯</b>，
+                            屆時只能用 CLI 的迷你 DHCP server 救回：
+                            <code>python src/caparoc_ip_config.py</code> → [2] 新裝置初始設定（需設備 MAC）。
+                            <br />建議先記下設備 MAC（見上方掃描結果）再切換。
+                        </div>
+
+                        <div class="action-row">
+                            <button class="btn btn-danger" @click="openIpConfirm" :disabled="ipApplyBusy">
+                                {{ ipApplyBusy ? '處理中…' : (ipMode === 'static' ? '套用靜態 IP' : '切換為 DHCP') }}
+                            </button>
+                            <span class="feedback-msg" :class="ipApplyFeedback.ok ? 'ok' : 'err'"
+                                v-if="ipApplyFeedback.msg">{{ ipApplyFeedback.msg }}</span>
+                        </div>
+                    </section>
+
+                    <!-- 5. 主機名稱（CIP 0xF5 Attr 6，需連線）-->
+                    <section class="panel">
+                        <h2>
+                            主機名稱
+                            <button v-if="state.connected" class="btn-refresh" @click="fetchHostname"
+                                :disabled="hostnameBusy" title="重新從設備讀取">↻</button>
+                        </h2>
+                        <p class="hint-text">
+                            寫入設備本身（CIP TCP/IP Object），不是本機資料——換一台電腦連線也看得到同樣的名稱。
+                            與「通道設定」頁的通道名稱不同，那些只存在這台電腦。
+                        </p>
+
+                        <div v-if="!state.connected" class="hint-text">請先連線至設備</div>
+                        <template v-else>
+                            <div class="conn-form-block">
+                                <label class="field-label">名稱</label>
+                                <div class="conn-form">
+                                    <input type="text" v-model="hostnameInput" maxlength="64"
+                                        placeholder="例如 caparoc1"
+                                        :disabled="hostnameBusy" @keyup.enter="applyHostname" />
+                                    <button class="btn" @click="applyHostname"
+                                        :disabled="hostnameBusy || hostnameInput.trim() === hostnameCurrent">
+                                        {{ hostnameBusy ? '寫入中…' : '寫入設備' }}
+                                    </button>
+                                </div>
+                                <p class="hint-text">
+                                    僅限 ASCII（英數與 <code>-</code> <code>_</code> 等），上限 64 字元。
+                                    目前設備上的名稱：<strong>{{ hostnameCurrent || '（未設定）' }}</strong>
+                                </p>
+                                <p class="feedback-msg"
+                                    :class="hostnameFeedback.hint ? 'hint' : (hostnameFeedback.ok ? 'ok' : 'err')"
+                                    v-if="hostnameFeedback.msg">{{ hostnameFeedback.msg }}</p>
+                            </div>
+                        </template>
+                    </section>
+
 
                     <!-- 確認對話框 -->
                     <div class="modal-overlay" v-if="ipConfirmOpen" @click.self="ipConfirmOpen = false">

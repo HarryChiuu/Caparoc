@@ -540,6 +540,17 @@ createApp({
             } catch (_) { }
         }
 
+        // 掃描失敗時的出路：救援面板預設收合、又在本頁最下方，
+        // 只在文字裡提到它等於要使用者自己找。這裡直接展開並捲過去。
+        const rescuePanel = ref(null);
+
+        function goToRescue() {
+            const el = rescuePanel.value;
+            if (!el) return;
+            el.open = true;                 // <details> 展開
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
         async function scanDevices() {
             if (ipScanBusy.value) return;
             ipScanBusy.value = true;
@@ -1572,6 +1583,7 @@ createApp({
             ipMode, ipForm, ipApplyBusy, ipApplyFeedback, ipConfirmOpen,
             ipSubnetWarning,
             refreshIpCurrent, scanDevices, useFoundIp, connectToFound,
+            rescuePanel, goToRescue,
             openIpConfirm, applyIpChange,
         };
     }

@@ -162,6 +162,10 @@ createApp({
                 fetchDeviceInfo();
                 // 標籤以設備序號綁定，連上才知道要查哪一台（故不放 onMounted）
                 fetchLabels();
+                // webif（LED 燈號含 NET、韌體版本、故障記憶）原本只在切到系統狀態頁時
+                // 讀一次，之後不再更新——使用者若在連線前就停在該頁，NET 會一直顯示
+                // 連線前的狀態，非得手動重新整理不可。連上就跟著更新。
+                fetchWebifInfo();
             }
             _wasConnected = state.connected;
 

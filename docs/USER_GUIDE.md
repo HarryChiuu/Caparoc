@@ -1,7 +1,7 @@
 # CAPAROC 電子設備斷路器系統 控制工具 - 使用手冊
 
 > **English**: CAPAROC ECB Controller Tool  
-> **程式版本**: v4.16.9（唯一真相來源：`src/version.py`）  
+> **程式版本**: v4.16.10（唯一真相來源：`src/version.py`）  
 > **更新日期**: 2026-09-08  
 > **Web UI**: `python web/app.py`（主要操作方式）  
 > **CLI**: `python src/caparoc_controller.py`（命令列操作）  

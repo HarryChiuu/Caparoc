@@ -1866,7 +1866,10 @@ input:disabled {
 }
 .webif-sub:first-of-type { margin-top: 4px; }
 /* 面板開頭的資料來源說明：比一般 hint 再淡一階，不與內容爭視線 */
-.webif-src-note { color: var(--text-faint); }
+/* .hint-text 的 max-width: 68ch 是給長段落用的，這句只有 50 字的單行說明，
+   68ch 卻讓它在中等寬度視窗被切成兩行，斷點還落在「韌體」中間。
+   放寬到 90ch，讓它在正常面板寬度下維持一行。 */
+.webif-src-note { color: var(--text-faint); max-width: 90ch; }
 .webif-stale-warn { color: var(--warn); }
 /* 表格內的補充說明（例如「與 CIP Identity 不同」），不換行撐開欄位 */
 .webif-hint-inline { color: var(--text-fainter); font-size: 0.78rem; margin-left: 6px; }

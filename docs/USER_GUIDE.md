@@ -68,12 +68,11 @@ http://localhost:8000
 # 進入專案目錄
 cd c:\Users\harry\Project\Caparoc5
 
-# 啟動控制器 (使用預設 IP: config/device_config.json)
+# 啟動控制器（連線 IP 取自 config/config.json 的 device.default_ip）
 python src/caparoc_controller.py
-
-# 或指定 IP 位址
-python src/caparoc_controller.py --ip 192.168.1.100
 ```
+
+要換一台設備，啟動後用 `setting` 指令切換，或直接編輯 `config/config.json`。
 
 ### 3. CLI 啟動流程
 
@@ -750,19 +749,31 @@ python src/caparoc_controller.py
   ✅ 已將 192.168.1.50 設為預設 IP
 ```
 
-預設 IP 儲存於 `config/device_config.json`（gitignored，不入版本控管）。
+預設 IP 儲存於 `config/config.json`（gitignored，不入版本控管）。
 
 ---
 
 ### 命令列參數
 
-```bash
-# 啟動時指定 IP
-python src/caparoc_controller.py --ip 192.168.1.100
+**`caparoc_controller.py`（主控制程式）**
 
-# 顯示詳細日誌 (除錯用)
-python src/caparoc_controller.py -v
-python src/caparoc_controller.py --verbose
+```bash
+# 顯示版本與建置資訊
+python src/caparoc_controller.py --version
+python src/caparoc_controller.py -V
+```
+
+連線 IP **不透過命令列指定**，而是讀取 `config/config.json` 的
+`device.default_ip`；啟動後可用 `setting` 指令切換（見上方「IP 配置」）。
+
+**`caparoc_ip_config.py`（IP 設定工具）**
+
+```bash
+# 進入主選單（探索設備／新裝置初始設定）
+python src/caparoc_ip_config.py
+
+# 已知 IP：略過主選單，直接進入該設備的連線設定
+python src/caparoc_ip_config.py 192.168.1.100
 ```
 
 ---

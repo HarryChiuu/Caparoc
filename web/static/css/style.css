@@ -574,6 +574,11 @@ code {
     margin-bottom: 10px;
 }
 
+/* 有標籤時 ch-top 與標籤靠近，視覺上是「名稱 + 說明」一組 */
+.ch-top:has(+ .ch-label) {
+    margin-bottom: 6px;
+}
+
 .ch-name {
     font-weight: 700;
     font-size: 1rem;
@@ -583,14 +588,16 @@ code {
    儀表板卡片上唯讀顯示；編輯在「通道設定」頁。
    .ch-name 原本吃 flex:1 把開關按鈕推到右邊，改由標籤接手撐開，
    沒有標籤時 :empty 不渲染、由 v-if 決定，版面與加標籤前一致。 */
+/* 標籤自成一行（見 index.html 的註解）：卡片約 200px 寬，與 Ch/按鈕同列時
+   32 字的標籤幾乎必定被截斷。獨立一行後仍限一行，但可用寬度是整張卡片。
+   ch-top 的 margin-bottom 交給這裡接手，沒有標籤時不留空隙。 */
 .ch-label {
-    flex: 1;
-    min-width: 0;                 /* 讓 ellipsis 在 flex 子項生效 */
     font-size: 0.78rem;
     color: var(--text-dim);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    margin: -4px 0 8px;
 }
 
 /* 沒有標籤時由 .ch-top 自己把按鈕推到右邊——比用 :has() 判斷有無標籤穩妥，

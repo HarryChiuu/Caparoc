@@ -122,10 +122,14 @@ def test_no_module_resolves_files_via_dunder_file():
 
     例外是 sys.path bootstrap（把 src/ 加進路徑），那必須先於 import paths
     執行，無法改用本模組——因此只允許出現在 sys.path.insert 那一行附近。
+
+    `version.py` 也是例外：它有零相依約束（被 paths 之前的載入順序使用，
+    也被打包腳本單獨載入），不能 import paths，因此自己重複了一小段 frozen
+    判斷。它**已正確處理 `sys._MEIPASS`**，所以不是本測試要抓的那種錯。
     """
     offenders = []
     for f in list((_ROOT / "src").glob("*.py")) + list((_ROOT / "web").glob("*.py")):
-        if f.name == "paths.py":
+        if f.name in ("paths.py", "version.py"):
             continue
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             if "Path(__file__)" not in line:

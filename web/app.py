@@ -69,7 +69,10 @@ import app_config  # noqa: E402
 from logging_manager import cleanup_old_logs as _cleanup_old_logs  # noqa: E402
 # 版號的唯一真相來源（見 src/version.py）：ASSET_VERSION 供前端資源 cache-busting
 # （原本手寫在 index.html 兩處），APP_VERSION 供 OpenAPI 的 info.version。
-from version import ASSET_VERSION, __version__ as APP_VERSION  # noqa: E402
+# VERSION_STRING 另含建置 commit hash，供現場回報問題時精確定位程式碼版本。
+from version import (  # noqa: E402
+    ASSET_VERSION, VERSION_STRING, BUILD_HASH, __version__ as APP_VERSION,
+)
 
 # 同時只允許一次網段掃描：掃描會開 32 條探測執行緒，兩個分頁同時按會互相干擾
 _discover_lock = threading.Lock()
@@ -329,6 +332,26 @@ def get_config_limits():
     """
     return {
         "nominal_current": {"min": _NOMINAL_MIN, "max": _NOMINAL_MAX},
+    }
+
+
+@app.get("/api/version")
+def get_version():
+    """
+    版本與建置資訊，供系統狀態頁顯示、現場回報問題時定位程式碼版本。
+
+    **刻意不併進 `/api/status`**：那支是 1 Hz 推送的設備狀態快照，版本號在
+    行程生命週期內是常數，跟著每秒推一次只是浪費頻寬；且 `/api/status` 的
+    demo 與真實 payload 欄位集合有測試把關（tests/test_demo_payload.py），
+    往裡面加與設備無關的欄位會模糊那份測試的意圖。
+
+    **不檢查 is_connected**：版本是程式自身的屬性，與設備連線無關。
+    未連線（甚至連不上設備）時更需要這支——那正是要回報問題的時候。
+    """
+    return {
+        "version": APP_VERSION,
+        "build_hash": BUILD_HASH,
+        "version_string": VERSION_STRING,
     }
 
 

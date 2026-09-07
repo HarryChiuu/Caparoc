@@ -58,6 +58,12 @@ from console_io import force_safe_stdio
 
 force_safe_stdio()
 
+# Phase 5.4 首次執行初始化。**必須早於 `import app_config`**——那支模組在
+# import 期間就會讀 config.json。開發模式下是 no-op。
+from paths import ensure_first_run_files  # noqa: E402
+
+_FIRST_RUN_CREATED = ensure_first_run_files()
+
 from pycomm3 import CIPDriver  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
@@ -588,6 +594,12 @@ class CaparocController(CaparocBackend):
         self.logger.info(f"CAPAROC PM EIP Controller v{APP_VERSION} 啟動", extra={'log_module': 'CLI'})
         print(f"🚀 CAPAROC PM EIP Controller v{APP_VERSION}")
         print(f"   預設連線 IP: {self.device_ip}")
+        # 打包後 config/ 與 logs/ 落在 exe 旁邊，位置與開發模式不同——
+        # 首次執行建立了什麼要明講，否則使用者不知道去哪裡改設定。
+        for _item in _FIRST_RUN_CREATED:
+            print(f"   已建立 {_item}")
+        if _FIRST_RUN_CREATED:
+            print(f"   設定檔: {_CONFIG_PATH}")
         
         # ========== 步驟 0: 裝置連線檢查 ==========
         print("\n" + "="*60)

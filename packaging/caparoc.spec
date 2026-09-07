@@ -1,0 +1,90 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""
+CAPAROC 控制工具 — PyInstaller 打包設定（Phase 5.3）。
+
+── 用法 ────────────────────────────────────────────────────────────
+    conda activate caparoc                      ← 不可省略，理由見下
+    python packaging/write_build_info.py        ← 不可省略，理由見下
+    pyinstaller packaging/caparoc.spec --noconfirm
+
+產物：dist/caparoc.exe（單一執行檔）
+
+── 🔴 為什麼一定要先 conda activate caparoc ────────────────────────
+未啟用環境時打包，`_ctypes` 依賴的 **ffi.dll**（以及 LIBBZ2／liblzma／
+libexpat）不會被收進去——它們在 <env>\\Library\\bin，不在 <env>\\DLLs。
+**build 過程全綠、沒有任何警告**，但 exe 一啟動就：
+
+    ImportError: DLL load failed while importing _ctypes: 找不到指定的模組。
+
+打包後請一律以「產物內有沒有 ffi.dll」當檢查點（onefile 看不到內容時，
+直接執行 exe 就會立刻現形）。
+
+── 🔴 為什麼要先跑 write_build_info.py ─────────────────────────────
+下面的 datas 會收 `src/_build_info.txt`。那個檔案是打包產物、不進版控，
+沒先產生的話 PyInstaller 會直接因找不到檔案而失敗。
+它讓 exe 知道自己是哪個 commit 打包的（見 src/version.py）。
+"""
+
+from pathlib import Path
+
+# spec 執行時 __file__ 未定義，PyInstaller 提供 SPECPATH 指向本檔所在目錄
+ROOT = Path(SPECPATH).parent          # noqa: F821  (SPECPATH by PyInstaller)
+
+
+a = Analysis(
+    [str(ROOT / 'web' / 'app.py')],
+    pathex=[str(ROOT / 'src')],
+    binaries=[],
+    datas=[
+        # ── 內嵌資源（跟著 exe 走、唯讀）──────────────────────────
+        # 對應 src/paths.py 的 RESOURCE_DIR / sys._MEIPASS
+        (str(ROOT / 'web' / 'templates'), 'web/templates'),
+        (str(ROOT / 'web' / 'static'), 'web/static'),
+        # 首次執行初始化的範本（Phase 5.4）：exe 旁沒有 config/ 時，
+        # ensure_first_run_files() 從這裡複製出 config/config.json。
+        (str(ROOT / 'config' / 'config.example.json'), 'config'),
+        # 建置 commit hash。收到 _MEIPASS **根目錄**——version.py 的
+        # _build_info_path() 就是去根目錄找它，收進子目錄會永遠讀不到。
+        (str(ROOT / 'src' / '_build_info.txt'), '.'),
+    ],
+    hiddenimports=[],
+    # hooks-contrib 已內建 hook-uvicorn / hook-websockets / hook-psutil，
+    # pycomm3 是純 Python，都不需要 hiddenimports。
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        # scapy（選配依賴，用於網卡列舉與 DHCP 救援）會連帶拖進
+        # matplotlib/numpy/PIL/tkinter，體積從 21 MB 膨脹到 103 MB。
+        # 這些是 scapy 的繪圖／GUI 週邊，本專案完全不用。
+        'matplotlib', 'numpy', 'PIL', 'tkinter', '_tkinter',
+        'IPython', 'watchfiles',
+    ],
+    noarchive=False,
+    optimize=0,
+)
+
+pyz = PYZ(a.pure)                     # noqa: F821
+
+exe = EXE(                            # noqa: F821
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name='caparoc',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    # console=True：本程式會在主控台印出設定檔／日誌路徑與連線狀態，
+    # 現場出問題時那些訊息是第一手線索，關掉視窗等於關掉診斷能力。
+    console=True,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)

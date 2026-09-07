@@ -1,9 +1,10 @@
 # Caparoc_breaker_control - Python Dependencies
 # CAPAROC 電子斷路器遠端控制程式所需套件
-# 實際環境: Python 3.12, conda env sv
+# 實際環境: Python 3.12, conda env caparoc
 #
-# 註：開發機的 sv 環境與其他專案共用，裝有 torch／ultralytics／opencv／
-#     playwright／matplotlib／pandas 等本專案完全不使用的套件。
+# 註：本專案的專屬環境是 caparoc（見 environment.yml）。開發機另有一個與其他
+#     專案共用的 sv 環境，裝有 torch／ultralytics／opencv／playwright／
+#     matplotlib／pandas 等本專案完全不使用的套件，不要拿它來打包。
 #     本檔只列本專案真正 import 得到的東西——打包與新機部署請以此為準。
 
 # ============================================
@@ -49,8 +50,9 @@ pytest>=7.4.0            # 單元測試框架
 #                         #   python -m ruff check .        檢查
 #                         #   python -m ruff check . --fix  自動修正
 # pytest-cov>=4.1.0       # 測試覆蓋率
-# pyinstaller>=6.22.2     # 打包 Windows exe（Phase 5.3）
-#                         # ⚠️ 必須先 conda activate sv 再執行，否則漏收 ffi.dll
+pyinstaller>=6.22.2       # 打包 Windows exe（Phase 5.3）——已實際安裝於 caparoc 環境
+#                         # ⚠️ 必須先 conda activate caparoc 再執行，否則漏收 ffi.dll，
+#                         #    build 全綠但 exe 一啟動就 ImportError: _ctypes
 # ipython>=8.12.0         # 增強型互動式 Python shell
 #
 # 註：不使用 black／formatter——既有程式碼風格一致，全檔重排會淹沒 git blame。

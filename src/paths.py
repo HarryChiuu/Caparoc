@@ -85,6 +85,61 @@ def data_path(*parts: str) -> Path:
     return DATA_DIR.joinpath(*parts)
 
 
+def ensure_first_run_files() -> list[str]:
+    """
+    首次執行初始化（Phase 5.4）：把 exe 旁邊該有的東西補齊。
+
+    ── 為什麼需要 ──────────────────────────────────────────────────
+    試打包確認過：exe 旁沒有 `config/` 時程式**能跑**（全部走 DEFAULTS），
+    但**不會產生任何設定檔**。使用者打開資料夾看不到可編輯的東西，
+    等同「設定功能不存在」——改 IP、改 port、改額定電流範圍全都無從下手。
+
+    ── 只在 frozen 執行 ────────────────────────────────────────────
+    開發模式下 `config/` 本來就在版控裡，複製範本只會平白蓋出一個
+    未被 gitignore 忽略的意外檔案。
+
+    ── 絕不覆蓋既有設定 ────────────────────────────────────────────
+    只在**檔案不存在**時複製。使用者改過的 config.json 是他的資產，
+    升級或重新執行都不該動它。
+
+    Returns:
+        已建立的項目說明（供呼叫端印給使用者看）；沒有動作時回空 list。
+    """
+    if not IS_FROZEN:
+        return []
+
+    created: list[str] = []
+
+    # config/config.json ← 內嵌的 config.example.json
+    try:
+        if not CONFIG_DIR.exists():
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        target = CONFIG_DIR / "config.json"
+        if not target.exists():
+            sample = RESOURCE_DIR / "config" / "config.example.json"
+            if sample.is_file():
+                # 用 read/write 而非 shutil.copy2：不要把內嵌資源的唯讀屬性
+                # 一起複製過去，否則使用者第一次想改設定就會被權限擋下。
+                target.write_text(sample.read_text(encoding="utf-8"),
+                                  encoding="utf-8")
+                created.append(f"設定檔 {target}")
+    except OSError as exc:
+        # 唯讀位置（Program Files、唯讀網路磁碟）不該讓程式起不來——
+        # 沒有 config.json 仍可用 DEFAULTS 運作，只是不能持久化設定。
+        created.append(f"⚠️ 無法建立設定檔（{exc.__class__.__name__}）：{CONFIG_DIR}")
+
+    # logs/ —— logging_manager 的 _setup_logger() 已有唯讀退回機制，
+    # 這裡先建好可省掉那條退路，也讓使用者一眼看到 log 在哪。
+    try:
+        if not LOG_DIR.exists():
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            created.append(f"日誌目錄 {LOG_DIR}")
+    except OSError:
+        pass    # 交給 logging_manager 的退回邏輯處理
+
+    return created
+
+
 def resolve_data_dir(value: str | Path, default: Path) -> Path:
     """
     把設定檔裡的目錄值解析成絕對路徑。

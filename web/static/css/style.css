@@ -486,14 +486,24 @@ code {
     margin-bottom: 0;
 }
 
+/* 模組標頭：「模組 1」與「4 通道」原本字級相近、只靠 gap 分開，讀起來會黏成
+   一串（「模組 1 4 通道」）。改為通道數做成 chip，並用一條延伸的細線把兩者
+   推開——底線同時從 header 移到這條線上，標題不再被一條通欄的線壓著。 */
 .mod-header {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     flex-wrap: wrap;
     margin-bottom: 10px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--border);
+    padding-bottom: 0;
+}
+
+/* 佔滿剩餘寬度的細線，取代原本 .mod-header 的 border-bottom */
+.mod-rule {
+    flex: 1;
+    min-width: 20px;
+    height: 1px;
+    background: var(--border);
 }
 
 .mod-title {
@@ -503,8 +513,13 @@ code {
 }
 
 .mod-ch-count {
-    font-size: 0.78rem;
-    color: var(--text-fainter);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--text-dim);
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--hover);
+    white-space: nowrap;
 }
 
 /* ── 通道卡片 ───────────────────────────── */

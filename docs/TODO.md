@@ -13,8 +13,28 @@
 
 | # | 任務 | 工時 | 章節 |
 |---|------|------|------|
-| 1 | 5.3 PyInstaller 打包（前置 5.1 與 5.0 必修三項**已完成**，已試打包驗證可行） | 2-3h | Phase 5.3 |
-| 2 | 5.4 首次執行初始化（建議與 5.3 同一輪收掉） | 0.5h | Phase 5.4 |
+| 1 | **實機驗證打包產物**（demo 模式已全數通過，尚未接真實設備） | 0.5h | Phase 5.3 |
+| 2 | **在無 Python、無 Npcap 的 PC 上實測** | 0.5h | Phase 5.3 |
+
+> ### 🎉 5.3 PyInstaller 打包與 5.4 首次執行初始化已完成（2026-09-08，v5.0.0）
+>
+> `packaging/caparoc.spec` 已建立，產出 **`dist/caparoc.exe`（21.1 MB，onefile）**。
+> demo 模式完整驗證通過：七個頁面、WebSocket、frozen 路徑、首次執行初始化、
+> 優雅關閉、版本面板（5.0.0 / build hash `35e7240`）全部正常。
+>
+> **打包指令**（三步缺一不可，理由見 spec 檔頭）：
+> ```powershell
+> $env:Path = "C:\Users\harry\anaconda3\envs\caparoc\Library\bin;" + $env:Path
+> python packaging\write_build_info.py
+> python -m PyInstaller packaging\caparoc.spec --noconfirm
+> ```
+>
+> ⚠️ **實測踩到 TODO 早就警告過的那個坑**：未把 conda 的 `Library\bin` 放進
+> PATH 就打包，`ffi.dll`／`libssl-3-x64.dll` 等不會被收（它們不在 `DLLs\`），
+> build **不會失敗**、只吐幾行 `Library not found` 警告，但 exe 一啟動就
+> `ImportError: DLL load failed while importing _ssl`。
+> **另外發現**：Git Bash 的 `export PATH` 無效，Windows 的 DLL 解析不吃它，
+> 必須用 PowerShell。檢查點是「build 輸出零 `Library not found`」。
 
 > **5.0 打包前必修三項已於 2026-09-05 完成**（詳見「已完成功能」章節）：
 > CLI 啟動同步改呼叫共用的 `_sync_output_from_device()`（不再只處理模組 1）、

@@ -516,8 +516,14 @@ def open_dhcp_socket(bind_ip: str) -> tuple:
             holder = r.stdout.strip()
         except Exception:
             pass
+        # 最常見的占用者其實是**本專案自己的命令列版本**：它一進入 MAC 偵測就
+        # 綁住 port 67，且到該程式結束前都不放。使用者兩邊都開著時，Web 這側
+        # 會完全失效卻看不出原因——holder 顯示的是 "python (PID …)"，
+        # 不明講的話沒人會聯想到那是自己另一個視窗。
         if holder:
-            return None, f"UDP port 67 被占用：{holder}（請先關閉，例如 BootP-DHCP Tool）"
+            return None, (f"UDP port 67 被占用：{holder}。"
+                          "若那是 CAPAROC 的命令列版本，請先關閉它再試"
+                          "（也可能是 BootP-DHCP 等第三方工具）")
         return None, f"無法綁定 UDP port 67 於 {bind_ip}: {e}"
 
 

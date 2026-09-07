@@ -1844,10 +1844,16 @@ ImportError: DLL load failed while importing _ctypes: 找不到指定的模組�
 ```python
 a = Analysis(['web/app.py'], pathex=['src'],
              datas=[('web/templates', 'web/templates'),
-                    ('web/static',    'web/static')],
+                    ('web/static',    'web/static'),
+                    # 建置 commit hash（見 5.6「建置資訊」）。收到**根目錄**，
+                    # version.py 的 _build_info_path() 就是去 _MEIPASS 根目錄找。
+                    ('src/_build_info.txt', '.')],
              excludes=['matplotlib', 'numpy', 'PIL', 'tkinter',
                        '_tkinter', 'IPython', 'watchfiles'])
 ```
+
+⚠️ 打包前先跑 `python packaging/write_build_info.py`，否則 `src/_build_info.txt`
+不存在，上面的 `datas` 會讓 PyInstaller 直接報錯。
 
 **其他實測發現**：
 - `logs/` 已正確落在 exe 旁邊（5.1 的成果有效），onefile 的 `_MEI` 暫存目錄結束後也有清掉
@@ -1927,11 +1933,65 @@ docker compose up -d
 
 **工作項目**：
 - [x] 建立 `src/version.py`：`__version__ = "4.15.0"`（2026-09-04，前端 `?v=` 已接上）
-- [ ] `web/app.py` 的 `FastAPI(version="4.0.0")` 改引用 `version.__version__`
-- [ ] `src/caparoc_controller.py` 啟動橫幅與 log 的 `v3.8` 改引用 `version.__version__`
-- [ ] 打包時嵌入 git commit hash（短 hash）
-- [ ] Web UI 系統狀態頁顯示版本號
-- [ ] `--version` 命令列參數支援
+- [x] `web/app.py` 的 `FastAPI(version="4.0.0")` 改引用 `version.__version__`（2026-09-06，建議④）
+- [x] `src/caparoc_controller.py` 啟動橫幅與 log 的 `v3.8` 改引用（2026-09-06，建議④）
+- [x] **打包時嵌入 git commit hash（短 hash）**（2026-09-07）——見下方「建置資訊」
+- [x] **Web UI 系統狀態頁顯示版本號**（2026-09-07）——頁面最下方「CAPAROC 控制工具 ·
+      版本」面板。**版號直接顯示，build hash 收在「詳細資訊」摺疊區內**（沿用
+      `.adv-panel` 樣式）。啟動時讀一次 `GET /api/version`（版本在行程生命週期內是
+      常數，不進 1 Hz 推送）
+- [x] **`--version` 命令列參數支援**（2026-09-07）——`--version` / `-V`，印出
+      `CAPAROC 控制工具 4.16.1 (ee62446)`。在任何初始化之前處理，設備連不上或
+      設定檔壞掉時照樣能回答——那正是需要問版本的時候
+
+##### 🎯 hash 的顯示位置（2026-09-07 決定）
+
+> **問題**：build hash 對一般操作員是純雜訊，但拿掉又會讓整個機制失效——
+> 現場那支 exe 可能是三個月前別人拷貝的，沒有任何辦法從外部辨識是哪次打包的。
+
+  | 位置 | 決定 | 理由 |
+  |---|---|---|
+  | CLI 啟動橫幅 | **不顯示** | 每次啟動最高注意力的位置，操作員不需要 |
+  | CLI `--version` | 顯示 | 要查的時候有明確的地方可查 |
+  | Web 系統狀態頁 | **摺疊在「詳細資訊」內** | 該頁本來就是「出事才會看」的診斷頁，但預設不干擾 |
+  | `GET /api/version` | 顯示 | 遠端支援時可直接取用 |
+
+##### 🔖 建置資訊（commit hash）2026-09-07
+
+> **為什麼需要**：`__version__` 是手寫的，而 Web 與 CLI 是**兩個各自獨立打包的
+> exe**，可能在不同 commit 上打包出去。於是會出現「版號相同但程式碼不同」
+> （改完忘了進版）與「版號不同但只有一邊更新」（進了版只重打包 CLI）兩種
+> 對不上的情況。版號只能表達語意，hash 才能精確定位是哪次改動打包的。
+
+- [x] `src/version.py` 新增 `BUILD_HASH` 與 `VERSION_STRING`（`4.15.0 (ee62446)`）
+      - 兩段式解析：先讀 `_build_info.txt`（打包時寫入），再退回 `git rev-parse`
+        （開發模式即時查詢，省去每次改碼都要重跑腳本）
+      - **frozen 時不查 git**：exe 可能被放在某個無關的 git 專案底下執行，
+        那會回報出一個完全不相干的 hash——比誠實說 `unknown` 更糟，因為它
+        看起來是可信的
+      - 讀不到一律回 `unknown` 而非 raise（此函式在 import 期間執行）
+- [x] `packaging/write_build_info.py`：打包前執行，寫入 `src/_build_info.txt`
+      （不進版控，已加 `.gitignore`）。工作區有未提交變更時標 `-dirty`
+- [x] CLI 橫幅與 `web/app.py` 的 `GET /api/version` 都顯示 hash
+- [x] `tests/test_asset_version.py` 新增 4 項（171 → **175 passed**），
+      三項回歸防線都已用**反向注入**確認能抓到：
+      ① frozen 時 `_build_info.txt` 誤指向 exe 旁邊而非 `sys._MEIPASS`
+      ② frozen 時仍去問 git（回報無關 repo 的 hash）
+      ③ `ASSET_VERSION` 摻入 hash
+
+⚠️ **`ASSET_VERSION` 刻意不含 hash**：前端快取鍵一旦跟著 hash 走，每次重新
+打包都會讓使用者重抓全部前端資源，即使前端一個字都沒改。版號才是「前端變了
+沒」的正確語意，hash 是給人追程式碼用的。
+
+⚠️ **打包時 `_build_info.txt` 必須收為內嵌資源**（`datas`），不是外部資料——
+5.3 的 spec 要記得加，否則 frozen 下永遠讀不到，hash 顯示為 `unknown`。
+
+📌 **打包流程因此多一步**（5.3 執行時要照這個順序）：
+```
+1. git commit（確保 hash 對應得上實際程式碼）
+2. python packaging/write_build_info.py
+3. pyinstaller caparoc.spec
+```
 
 ---
 

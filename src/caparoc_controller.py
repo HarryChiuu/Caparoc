@@ -59,9 +59,12 @@ from console_io import force_safe_stdio
 force_safe_stdio()
 
 from pycomm3 import CIPDriver  # noqa: E402
+import sys  # noqa: E402
 import time  # noqa: E402
 import threading  # noqa: E402
 from caparoc_backend import CaparocBackend  # noqa: E402
+# 橫幅只印版號，**不含 build hash**：那是每次啟動最高注意力的位置，
+# 對操作員而言一串 commit hash 是純雜訊。需要 hash 時走 `--version`。
 from version import __version__ as APP_VERSION  # noqa: E402
 
 # 設定統一由 app_config 提供（config/config.json）；下面兩支保留為薄包裝，
@@ -936,6 +939,13 @@ class CaparocController(CaparocBackend):
                     print("   ⚠️  請輸入 R (重新連線)、C (變更 IP) 或 Q (退出)")
 
 def main():
+    # `--version` 在任何初始化之前處理：它要能在設備連不上、設定檔壞掉時
+    # 照樣回答——那正是需要問版本的時候。build hash 只在這裡出現，不進橫幅。
+    if "--version" in sys.argv or "-V" in sys.argv:
+        from version import VERSION_STRING
+        print(f"CAPAROC 控制工具 {VERSION_STRING}")
+        return
+
     controller = CaparocController()  # 自動從 config/config.json 讀取預設 IP
     while True:
         result = controller.run()

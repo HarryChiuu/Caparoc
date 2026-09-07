@@ -1397,6 +1397,18 @@ code {
     margin-left: 8px;
 }
 
+/* 巢狀在 .panel 內的摺疊區（系統狀態頁的版本詳細資訊）。
+   刻意不套 .panel——那會疊出第二層底色與內距；這裡只補回上方間距。 */
+.about-build {
+    margin-top: 14px;
+}
+
+.about-build > summary {
+    font-size: 0.88rem;
+    font-weight: 500;
+    margin-bottom: 10px;
+}
+
 .err-msg {
     color: var(--err);
     font-size: 0.88rem;

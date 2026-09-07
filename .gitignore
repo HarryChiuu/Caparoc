@@ -66,6 +66,9 @@ temp/
 *.tmp
 *.bak
 
+# 打包時產生的建置資訊（commit hash），每次打包重新寫入
+src/_build_info.txt
+
 # Environment variables
 .env
 .env.local

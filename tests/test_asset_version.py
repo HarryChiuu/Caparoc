@@ -19,6 +19,7 @@
 import re
 import sys
 import asyncio
+import importlib
 import importlib.util
 from pathlib import Path
 
@@ -72,8 +73,99 @@ def test_both_app_assets_share_the_single_source_version():
     )
 
 
+# ── 建置 commit hash（BUILD_HASH / VERSION_STRING）──────────────────────────
+# Web 與 CLI 是兩個各自獨立打包的 exe，版號相同不代表程式碼相同。hash 補的是
+# 「這支 exe 究竟是哪次改動打包的」這段精度，現場回報問題時據以還原程式碼。
+
+def test_asset_version_excludes_build_hash():
+    """
+    前端快取鍵**不得**含 hash。
+
+    含了的話，每次重新打包（即使前端一個字都沒改）都會讓所有使用者重抓
+    style.css / app.js。版號才是「前端變了沒」的正確語意。
+    """
+    assert _version.ASSET_VERSION == _version.__version__, (
+        f"ASSET_VERSION ({_version.ASSET_VERSION}) 應等於純版號 "
+        f"({_version.__version__})，不可摻入 BUILD_HASH"
+    )
+
+
+def test_frozen_build_info_resolves_to_embedded_resource():
+    """
+    frozen 時 `_build_info.txt` 必須指向 `sys._MEIPASS`（內嵌資源）。
+
+    這是本專案最容易犯的打包錯誤：指到 exe 旁邊（外部資料）會永遠讀不到，
+    現場的 exe 顯示 hash 為 unknown，等於這個機制整個失效——而且**開發模式
+    下完全看不出來**，因為兩個路徑在開發時是同一個目錄。
+    """
+    saved_exec = sys.executable
+    had_frozen, had_meipass = hasattr(sys, "frozen"), hasattr(sys, "_MEIPASS")
+    fake_mei = r"C:\FAKE\_MEI999" if sys.platform == "win32" else "/fake/_MEI999"
+    try:
+        sys.frozen = True                    # type: ignore[attr-defined]
+        sys._MEIPASS = fake_mei              # type: ignore[attr-defined]
+        sys.executable = str(Path(fake_mei).parent / "caparoc.exe")
+        importlib.reload(_version)
+        resolved = _version._build_info_path()
+        assert resolved == Path(fake_mei) / "_build_info.txt", (
+            f"frozen 時應指向 _MEIPASS，實際是 {resolved}"
+        )
+    finally:
+        sys.executable = saved_exec
+        if not had_frozen:
+            delattr(sys, "frozen")
+        if not had_meipass:
+            delattr(sys, "_MEIPASS")
+        importlib.reload(_version)
+
+
+def test_frozen_without_build_info_reports_unknown_not_foreign_repo():
+    """
+    frozen 且讀不到 `_build_info.txt` 時必須回 "unknown"，不得去問 git。
+
+    exe 可能被放在某個無關的 git 專案底下執行，那會回報出一個**完全不相干
+    的 hash**——比誠實說 unknown 更糟，因為它看起來是可信的。
+    """
+    saved_exec = sys.executable
+    had_frozen, had_meipass = hasattr(sys, "frozen"), hasattr(sys, "_MEIPASS")
+    # ⚠️ 這個目錄必須**真的存在且在本 repo 內**，否則測試會失去意義：
+    # 不存在的 cwd 會讓 subprocess 直接拋 NotADirectoryError，於是無論有沒有
+    # frozen 短路都回 unknown，測試永遠通過。用 tests/ 自己（在 repo 內，
+    # git 查得到 hash），這樣少了短路就會拿到真 hash 而失敗。
+    inside_repo = str(Path(__file__).resolve().parent)
+    try:
+        sys.frozen = True                    # type: ignore[attr-defined]
+        sys._MEIPASS = inside_repo           # type: ignore[attr-defined]
+        sys.executable = str(Path(inside_repo) / "caparoc.exe")
+        importlib.reload(_version)
+        assert _version.BUILD_HASH == "unknown", (
+            f"frozen 且無 build info 時應為 unknown，實際是 {_version.BUILD_HASH}"
+        )
+        assert _version.VERSION_STRING == _version.__version__, (
+            "hash 不明時應退化成純版號，不顯示 (unknown) 這種雜訊"
+        )
+    finally:
+        sys.executable = saved_exec
+        if not had_frozen:
+            delattr(sys, "frozen")
+        if not had_meipass:
+            delattr(sys, "_MEIPASS")
+        importlib.reload(_version)
+
+
+def test_version_string_contains_version_and_hash():
+    """開發模式下（repo 內）VERSION_STRING 應同時含版號與 hash。"""
+    assert _version.__version__ in _version.VERSION_STRING
+    if _version.BUILD_HASH != "unknown":
+        assert _version.BUILD_HASH in _version.VERSION_STRING
+
+
 if __name__ == "__main__":
     test_index_template_has_no_hardcoded_app_version()
     test_rendered_page_substitutes_placeholder()
     test_both_app_assets_share_the_single_source_version()
+    test_asset_version_excludes_build_hash()
+    test_frozen_build_info_resolves_to_embedded_resource()
+    test_frozen_without_build_info_reports_unknown_not_foreign_repo()
+    test_version_string_contains_version_and_hash()
     print("PASS — 前端資源版號單一真相來源正常")

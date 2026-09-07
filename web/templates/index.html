@@ -829,6 +829,45 @@
                         </template>
                     </section>
 
+                    <!-- 本程式版本（控制工具自身，非設備資訊）-->
+                    <section class="panel">
+                        <h2>CAPAROC 控制工具 · 版本</h2>
+                        <p class="hint-text webif-src-note">
+                            這是<strong>控制程式本身</strong>的版本，與上方各面板的設備資訊無關。
+                        </p>
+                        <table class="net-info-table">
+                            <tr>
+                                <td>版本</td>
+                                <td>{{ appVersion?.version || '—' }}</td>
+                            </tr>
+                        </table>
+
+                        <!-- 建置資訊平常收起：對一般操作沒有意義，只在回報問題時才需要。
+                             沿用 .adv-panel 的摺疊樣式，但**不加 .panel**——它已經在一個
+                             .panel 內，再套一層會疊出第二個底色與內距。 -->
+                        <details class="adv-panel about-build">
+                            <summary>
+                                詳細資訊
+                                <span class="summary-hint">回報問題時請一併提供</span>
+                            </summary>
+                            <table class="net-info-table">
+                                <tr>
+                                    <td>建置版本</td>
+                                    <td>
+                                        <span class="net-mac">{{ appVersion?.build_hash || '—' }}</span>
+                                        <span v-if="appVersion?.build_hash === 'unknown'" class="webif-hint-inline">
+                                            （非由打包腳本產生，無法對應 commit）
+                                        </span>
+                                        <span v-else-if="appVersion?.build_hash?.endsWith('-dirty')"
+                                            class="webif-hint-inline">
+                                            （打包時工作區有未提交的變更）
+                                        </span>
+                                    </td>
+                                </tr>
+                            </table>
+                        </details>
+                    </section>
+
                     <!-- 燈號說明 Modal -->
                     <div class="modal-overlay" v-if="showLedHelp" @click.self="showLedHelp = false">
                         <div class="modal-box wide">

@@ -384,6 +384,20 @@ createApp({
                 || (m.channels_data || []).some(c => c.errorid || c.errorcounter));
         });
 
+        // ==================== 本程式版本（Web UI 自身）====================
+        // 與上面所有面板不同：這是**本程式**的版本，不是設備的任何資訊。
+        // 現場回報問題時要的就是這個——版號說是哪一版，build hash 說是哪次打包。
+        const appVersion = ref(null);
+
+        // 版本在行程生命週期內是常數，只需在啟動時讀一次；
+        // 刻意不放進 1 Hz 的 WebSocket 推送（見 web/app.py 的 /api/version）。
+        async function fetchAppVersion() {
+            try {
+                const r = await fetch('/api/version');
+                if (r.ok) appVersion.value = await r.json();
+            } catch (_) { }   // 讀不到就不顯示，不干擾其他面板
+        }
+
         // ==================== IP 設定頁 ====================
         // 本區塊的 state 與函式刻意集中在一起，日後若要抽成 composable 可整段搬走。
 
@@ -1502,6 +1516,7 @@ createApp({
         onMounted(() => {
             fetchLimits();      // 設定值與連線無關，不等 WebSocket
             fetchRecent();      // 同上：未連線時更需要這份清單
+            fetchAppVersion();  // 本程式版本，與設備無關，讀一次即可
             connectWs();
             document.addEventListener('click', _closeIpPicker);
         });
@@ -1526,6 +1541,7 @@ createApp({
             refreshDeviceInfo, refreshNetworkInfo,
             webifInfo, webifInfoRefreshing, webifUnavailable, webifHasFaults, refreshWebifInfo,
             showLedHelp,
+            appVersion,
             limits,
             nominalInputs, nominalFeedback, nominalBusy, batchNominal, batchStatus, batchBusy,
             setNominal, setAllNominal,

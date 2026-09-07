@@ -1,7 +1,8 @@
-# CAPAROC PM EIP ECB 控制系統
+# CAPAROC 電子設備斷路器系統 控制工具
 
-> **版本**: v4.15.0（唯一真相來源：`src/version.py`）  
-> **更新日期**: 2026-09-04
+> **English**: CAPAROC ECB Controller Tool  
+> **版本**: v4.16.7（唯一真相來源：`src/version.py`）  
+> **更新日期**: 2026-09-08
 > **維護者**: Harry Chiu
 
 CAPAROC 電子斷路器遠端控制程式，基於 EtherNet/IP 協議，支援多模組、多通道電流監控與控制。提供 **Web UI**（瀏覽器操作）與 **CLI** 兩種操作介面。

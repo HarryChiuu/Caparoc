@@ -24,7 +24,7 @@
         <header class="topbar">
             <div class="topbar-left">
                 <button class="sidebar-toggle" @click="toggleSidebar" title="展開/收合選單">☰</button>
-                <span class="brand">CAPAROC PM EIP ECB controller</span>
+                <span class="brand">CAPAROC 電子設備斷路器系統 控制工具</span>
             </div>
             <div class="topbar-right">
                 <div class="conn-bar">
@@ -109,12 +109,13 @@
                             <div class="mod-header">
                                 <span class="mod-title">模組 {{ mod }}</span>
                                 <span class="mod-ch-count">{{ channelsByModule[mod].length }} 通道</span>
+                                <span class="mod-rule"></span>
                             </div>
                             <div class="ch-grid">
                                 <div class="ch-card" v-for="ch in channelsByModule[mod]" :key="ch.id"
                                     :class="[cardClass(ch), !state.connected ? 'stale' : '', channelToggleError[ch.id] ? 'toggle-err' : '']">
                                     <div class="ch-top">
-                                        <span class="ch-name">CH{{ ch.channel }}</span>
+                                        <span class="ch-name">Ch{{ ch.channel }}</span>
                                         <!-- 標籤在儀表板上唯讀顯示：卡片已有電流／長條／額定／旗標四層資訊，
                                              再塞一個常駐輸入框會過擠。編輯集中在「通道設定」頁。 -->
                                         <span class="ch-label" v-if="channelLabels[ch.id]"
@@ -156,6 +157,36 @@
 
                 <!-- 設備監控 -->
                 <template v-if="currentPage === 'charts'">
+                    <!-- 與「通道控制」頁最上方同一塊系統狀態。看圖表時同樣需要
+                         電壓/總電流/模組數這組即時數字當基準，否則得切回上一頁對照。
+                         ⚠️ 兩處內容必須一致，改動時請同步（有意重複，非殘留）。 -->
+                    <section class="panel" v-if="state.connected || wasEverConnected">
+                        <h2>系統狀態</h2>
+                        <div v-if="!state.connected" class="stale-banner">⚠ 資料已停止更新，顯示斷線前最後資料</div>
+                        <div class="sys-grid">
+                            <div class="stat-box">
+                                <div class="stat-val">{{ fmt(state.voltage) }}<span class="unit">V</span></div>
+                                <div class="stat-label">輸入電壓</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-val">{{ fmt(state.total_current) }}<span class="unit">A</span></div>
+                                <div class="stat-label">總電流</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-val">{{ state.module_count }}</div>
+                                <div class="stat-label">模組數量</div>
+                            </div>
+                            <div class="stat-box" v-if="state.undervoltage || state.overvoltage || state.system_error">
+                                <div class="stat-val warn-text">⚠</div>
+                                <div class="stat-label">
+                                    <span v-if="state.undervoltage">欠壓 </span>
+                                    <span v-if="state.overvoltage">過壓 </span>
+                                    <span v-if="state.system_error">系統錯誤</span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
                     <section class="panel">
                         <div class="chart-header">
                             <h2>設備監控</h2>
@@ -1096,9 +1127,9 @@
                 <!-- 設備 IP 設定 -->
                 <template v-if="currentPage === 'ip-config'">
 
-                    <!-- 1. 搜尋控制模組（不需先連線） -->
+                    <!-- 1. 搜尋 CAPAROC 控制模組（不需先連線） -->
                     <section class="panel">
-                        <h2>搜尋控制模組</h2>
+                        <h2>搜尋 CAPAROC 控制模組</h2>
                         <p class="hint-text">
                             以 EtherNet/IP 廣播尋找網路上的 CAPAROC；無回應時自動改查 ARP 表。此功能不需先連線。
                         </p>
@@ -1189,13 +1220,13 @@
                         </div>
                     </section>
 
-                    <!-- 2. 變更控制模組裝置IP（需連線）
+                    <!-- 2. 變更控制模組IP（需連線）
      「目前網路設定」原本是獨立區塊，內容與這裡的表單高度重疊
      （同樣四個欄位，一個唯讀一個可寫）。改成本區塊標題旁的按鈕
      就地展開，填新值時可同時對照舊值，不必上下捲。 -->
                     <section class="panel">
                         <h2>
-                            變更控制模組裝置IP
+                            變更控制模組IP
                             <button class="btn-inline-toggle" @click="netCurOpen = !netCurOpen"
                                 :class="{ 'is-on': netCurOpen }"
                                 title="顯示/隱藏設備目前的網路設定">
@@ -1243,7 +1274,7 @@
 
                         <p class="hint-text need-conn-note" v-if="!state.connected">
                             🔌 本區塊需<strong>先連線至控制模組</strong>才能操作。還沒有連線的話，
-                            請先用上方「搜尋控制模組」找到它並連線；全新、還沒有 IP 的模組請用最下方的
+                            請先用上方「搜尋 CAPAROC 控制模組」找到它並連線；全新、還沒有 IP 的模組請用最下方的
                             「新控制模組初始設定」。
                         </p>
 
@@ -1306,7 +1337,7 @@
 
                         <p class="hint-text need-conn-note" v-if="!state.connected">
                             🔌 本區塊需<strong>先連線至控制模組</strong>才能操作。
-                            請先用上方「搜尋控制模組」找到它並連線。
+                            請先用上方「搜尋 CAPAROC 控制模組」找到它並連線。
                         </p>
                         <template v-else>
                             <!-- 先講現況，再給修改介面 -->

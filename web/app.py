@@ -47,7 +47,9 @@ sys.path.insert(0, str(_ROOT_DIR / "src"))
 # 打包後不可共用同一個 base：
 #   WEB_DIR  (templates/static) → sys._MEIPASS，跟著 exe 走、唯讀
 #   LOG_DIR  (logs)             → exe 旁邊，使用者看得到
-from paths import WEB_DIR, LOG_DIR, resolve_data_dir  # noqa: E402
+from paths import (  # noqa: E402
+    WEB_DIR, LOG_DIR, CONFIG_DIR, resolve_data_dir, ensure_first_run_files,
+)
 
 # stdout 被導向檔案／pipe 時（排程啟動、`> run.log`）編碼會退回 cp950，
 # 任何一個 emoji 都會拋 UnicodeEncodeError 並被外層 except 當成操作失敗。
@@ -55,6 +57,11 @@ from paths import WEB_DIR, LOG_DIR, resolve_data_dir  # noqa: E402
 from console_io import force_safe_stdio  # noqa: E402
 
 force_safe_stdio()
+
+# Phase 5.4 首次執行初始化。**必須早於 `import app_config`**——那支模組在
+# import 期間就會讀 config.json，晚一步複製範本就來不及了。
+# 開發模式下是 no-op（config/ 本來就在版控裡）。
+_FIRST_RUN_CREATED = ensure_first_run_files()
 
 from caparoc_backend import CaparocBackend  # noqa: E402
 # 設備探索／IP 格式判斷的共用實作（與 src/caparoc_ip_config.py CLI 同一份）
@@ -1385,7 +1392,14 @@ if __name__ == "__main__":
     threading.Timer(1.5, lambda: webbrowser.open(URL)).start()
 
     mode_label = " [DEMO]" if _DEMO_MODE else ""
-    print(f"[CAPAROC{mode_label}] 伺服器啟動中... 開啟 {URL}")
+    print(f"[CAPAROC{mode_label}] v{APP_VERSION} 伺服器啟動中... 開啟 {URL}")
+
+    # 首次執行建立了什麼，明講。使用者才知道去哪裡改設定、去哪裡找 log——
+    # 打包後這兩個目錄的位置與開發模式不同（在 exe 旁邊），不印就得用猜的。
+    for _item in _FIRST_RUN_CREATED:
+        print(f"  已建立 {_item}")
+    print(f"  設定檔: {CONFIG_DIR / 'config.json'}")
+    print(f"  日誌:   {resolve_data_dir(app_config.get('logging', 'log_dir'), LOG_DIR)}")
 
     # 保留 Server 物件而非用 uvicorn.run()，讓 /api/shutdown 與閒置自動關閉
     # 能透過 should_exit 觸發跨平台的優雅關閉（見 _request_server_exit()）。

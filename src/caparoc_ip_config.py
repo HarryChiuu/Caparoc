@@ -46,7 +46,12 @@ from caparoc_ip_core import (  # noqa: E402
 )
 
 # 等待／逾時（秒）；其餘 DHCP 常數由 caparoc_ip_core 提供
-MAC_DETECT_TIMEOUT = 30.0   # 偵測設備 MAC 的總上限（三種方法共用）
+#
+# ⚠️ 90 而非 30：實機實測設備約**每 60 秒**才送一次 DHCP Discover，且重試間隔
+# 會逐次拉長。30 秒等於賭運氣——剛好落在兩次廣播之間就會誤判成「偵測不到」，
+# 使用者卻以為是功能壞了。Web 端（web/app.py 的 /api/ipconfig/detect-mac）
+# 早已是 90，這裡先前漏改，兩邊行為不一致。
+MAC_DETECT_TIMEOUT = 90.0   # 偵測設備 MAC 的總上限（三種方法共用）
 
 
 def _prompt_ip(prompt: str, allow_cancel_values: tuple[str, ...] = ()) -> str | None:
@@ -367,7 +372,9 @@ def _detect_device_mac(iface: str, sock: socket.socket,
     deadline = time.time() + timeout
     print(f"  監聽 UDP port 67（最多 {int(timeout)} 秒）... Ctrl+C 中斷")
     print(f"  （PC 自身 MAC {own_mac} 已自動排除）")
-    print(f"  （若遲遲沒有反應，可重新插拔設備網路線觸發它送出 Discover）")
+    # 設備約每 60 秒才主動送一次，被動等最久要一分鐘；插拔網路線可立刻觸發，
+    # 所以講在等待「開始前」而不是等不到才說。
+    print("  💡 請重新插拔設備網路線——可立即觸發它送出 Discover，不必空等")
 
     seen = _detect_mac_via_socket(sock, own_mac, deadline)
     if seen:
@@ -452,7 +459,9 @@ def _provision_new_device():
         return
 
     try:
-        sub = input("\n  設備 MAC：[1] 監聽 DHCP Discover 自動偵測（最多 30 秒） [2] 手動輸入: ").strip()
+        # 秒數由常數帶入，不要寫死——先前這裡寫「30 秒」而常數已改，說明會說謊
+        sub = input(f"\n  設備 MAC：[1] 監聽 DHCP Discover 自動偵測"
+                    f"（最多 {int(MAC_DETECT_TIMEOUT)} 秒） [2] 手動輸入: ").strip()
         if sub == '2':
             target_mac = input("    MAC（格式 cc:cc:ea:9f:c9:72）: ").strip().lower()
         else:

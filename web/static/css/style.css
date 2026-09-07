@@ -1495,14 +1495,110 @@ code {
     border-radius: 0 6px 6px 0;
 }
 
+/* 這個連結不是導覽，是「展開下方救援面板」的動作——所以做成行內動作 chip，
+   不用瀏覽器預設的底線超連結（在藍底提示框裡那條底線特別髒）。 */
 .scope-note a {
     color: var(--accent);
-    text-decoration: underline;
+    text-decoration: none;
     cursor: pointer;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 5px;
+    /* chip 斷行會裂成兩半（帶著背景與圓角），看起來像壞掉——整塊一起換行 */
+    display: inline-block;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    transition: background 0.13s, border-color 0.13s, color 0.13s;
 }
 
 .scope-note a:hover {
     color: var(--accent-hover);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+}
+
+.scope-note a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* 「目前網路設定」就地展開：沿用 .btn-refresh 的外觀語彙（h2 內的次要按鈕），
+   但這顆是開關，展開時要看得出「正開著」。 */
+.btn-inline-toggle {
+    margin-left: 10px;
+    padding: 2px 9px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    color: var(--text-dim);
+    cursor: pointer;
+    vertical-align: middle;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.btn-inline-toggle:hover {
+    color: var(--text-bright);
+    border-color: var(--accent);
+}
+
+.btn-inline-toggle.is-on {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* 展開後的內容塊：縮排 + 左標線，表示它從屬於本區塊而非另一個區塊 */
+.netcur-inline {
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+}
+
+.netcur-inline-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+}
+
+/* 控制模組名稱：先顯示現況，再給修改介面。
+   做得比下方輸入框醒目一點——使用者多半是來「確認叫什麼」而不是來改的。 */
+.current-name {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+}
+
+.current-name-label {
+    font-size: 0.8rem;
+    color: var(--text-faint);
+}
+
+.current-name-value {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-all;
+}
+
+/* 「需先連線」說明：這兩個區塊在未連線時仍然顯示（否則使用者不知道有這功能），
+   但要講清楚為什麼不能用、以及該去哪裡。 */
+.need-conn-note {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    border-left: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    padding: 9px 12px;
+    border-radius: 0 6px 6px 0;
 }
 
 /* 掃描失敗後的替代路徑：排查清單走完仍找不到時的出路 */

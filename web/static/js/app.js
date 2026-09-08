@@ -1,6 +1,35 @@
 const { createApp, reactive, ref, computed, watch, onMounted, onUnmounted, nextTick } = Vue;
 
-createApp({
+// ==================== 介面圖示 ====================
+// 全站共用的線條圖示。**刻意不用 emoji**：emoji 的顏色鎖在字型的彩色圖層裡，
+// CSS 的 color 完全管不到，於是在深／淺主題與各種文字顏色下都是同一組彩色符號，
+// 與周圍介面格格不入。SVG + currentColor 則會自動繼承所在元素的文字顏色。
+//
+// 用法：<ui-icon name="search" />，尺寸與顏色由 CSS 控制（見 .ui-icon）。
+const UI_ICON_PATHS = {
+    search:   'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',   // 掃描/搜尋
+    wrench:   'M14.7 6.3a4 4 0 0 1-5 5L4 17v3h3l5.7-5.7a4 4 0 0 0 5-5l-2.5 2.5-2-2 2.5-2.5z', // 固定/不可調
+    lock:     'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',                    // 鎖定/無法設定
+    knob:     'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 7v5l3 2',     // 旋鈕
+    refresh:  'M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5', // 重新探測
+    bulb:     'M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z',  // 說明/提示
+    plug:     'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',           // 連線
+    rescue:   'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v8M8 12h8',  // 救援（十字）
+    antenna:  'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8M12 15v7', // 偵測廣播
+    chart:    'M3 3v16a2 2 0 0 0 2 2h16M7 15l3.5-4 3 3L21 7',             // 圖表
+    gear:     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'
+        + 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06'
+        + 'a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09'
+        + 'A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83'
+        + 'l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09'
+        + 'A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83'
+        + 'l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09'
+        + 'a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83'
+        + 'l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09'
+        + 'a1.65 1.65 0 0 0-1.51 1z',
+};
+
+const app = createApp({
     setup() {
 
         // -- 頁面導覽 --
@@ -1630,4 +1659,19 @@ createApp({
             openIpConfirm, applyIpChange,
         };
     }
-}).mount('#app');
+});
+
+// 全站共用的圖示元件。inline SVG 而非 <img>：只有 inline 才能用 currentColor
+// 繼承所在元素的文字顏色，換主題／hover 時自動跟著變。
+app.component('ui-icon', {
+    props: { name: { type: String, required: true } },
+    computed: {
+        d() { return UI_ICON_PATHS[this.name] || ''; },
+    },
+    template: `<svg class="ui-icon" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true"><path :d="d" /></svg>`,
+});
+
+app.mount('#app');

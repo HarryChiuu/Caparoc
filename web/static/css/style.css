@@ -364,7 +364,7 @@ code {
 .nav-item {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 13px;
     padding: 12px 14px;
     cursor: pointer;
     color: var(--text-muted);
@@ -1476,9 +1476,25 @@ code {
     color: var(--text-fainter);
 }
 
+/* 空狀態的大圖示。內容已由 emoji 改為 <ui-icon> 的 SVG，font-size 對它無效，
+   改用實際尺寸；顏色沿用 .placeholder 的 --text-fainter（currentColor 繼承）。 */
 .placeholder-icon {
-    font-size: 2.8rem;
     margin-bottom: 12px;
+    line-height: 0;                /* 去掉 inline SVG 底下的基線空隙 */
+}
+
+.placeholder-icon .ui-icon {
+    width: 44px;
+    height: 44px;
+    stroke-width: 1.4;             /* 放大後線條要細一點，否則顯得笨重 */
+}
+
+/* 行內圖示（按鈕、提示文字裡）。跟著文字大小走，與文字基線對齊。 */
+.ui-icon {
+    width: 1.05em;
+    height: 1.05em;
+    flex-shrink: 0;
+    vertical-align: -0.16em;       /* 視覺置中於文字，非幾何置中 */
 }
 
 .placeholder-title {

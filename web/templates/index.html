@@ -219,7 +219,7 @@
                         </div>
 
                         <div v-if="!state.connected && !wasEverConnected" class="placeholder">
-                            <div class="placeholder-icon">📈</div>
+                            <div class="placeholder-icon"><ui-icon name="chart" /></div>
                             <div class="placeholder-title">尚未連線</div>
                             <div class="placeholder-desc">請先建立設備連線後查看圖表</div>
                         </div>
@@ -266,7 +266,7 @@
 
                         <!-- 未連線且從未連線過：顯示佔位符 -->
                         <div v-if="!state.connected && !wasEverConnected" class="placeholder">
-                            <div class="placeholder-icon">⚙️</div>
+                            <div class="placeholder-icon"><ui-icon name="gear" /></div>
                             <div class="placeholder-title">尚未連線</div>
                             <div class="placeholder-desc">請先建立設備連線後再設定通道</div>
                         </div>
@@ -293,15 +293,15 @@
                                     <span class="mod-ch-count">{{ channelsByModule[mod].length }} 通道</span>
                                     <button class="mod-readonly-badge" v-if="modFixedNominal(mod) != null"
                                         @click="openNominalHelp(mod)" title="此型號額定電流固定，無法調整">
-                                        🔧 固定 {{ modFixedNominal(mod) }}A（不可調整） ℹ️
+                                        <ui-icon name="wrench" /> 固定 {{ modFixedNominal(mod) }}A（不可調整） ℹ️
                                     </button>
                                     <button class="mod-readonly-badge warn" v-else-if="isModNominalReadOnly(mod)"
                                         @click="openNominalHelp(mod)" title="點擊查看如何開啟遠端設定">
-                                        🔒 目前無法遠端設定 — 查看解法 ℹ️
+                                        <ui-icon name="lock" /> 目前無法遠端設定 — 查看解法 ℹ️
                                     </button>
                                     <button class="mod-readonly-badge" v-else-if="isModRotary(mod)"
                                         @click="openNominalHelp(mod)" title="此模組為旋鈕型，點擊查看說明">
-                                        🎛️ 旋鈕型（RC 已開啟） ℹ️
+                                        <ui-icon name="knob" /> 旋鈕型（RC 已開啟） ℹ️
                                     </button>
                                 </div>
 
@@ -401,9 +401,9 @@
                         <div class="modal-box wide">
                             <div class="modal-header">
                                 <span v-if="modFixedNominal(helpMod) != null">
-                                    🔧 模組 {{ helpMod }}：固定額定電流型號
+                                    <ui-icon name="wrench" /> 模組 {{ helpMod }}：固定額定電流型號
                                 </span>
-                                <span v-else>🎛️ 旋鈕型模組（2 通道）如何設定額定電流</span>
+                                <span v-else><ui-icon name="knob" /> 旋鈕型模組（2 通道）如何設定額定電流</span>
                                 <button class="modal-close" @click="showNominalHelp = false">✕</button>
                             </div>
 
@@ -467,7 +467,7 @@
                                 <div class="modal-reprobe">
                                     <button class="btn" @click="reprobeNominal"
                                         :disabled="!state.connected || reprobeBusy">
-                                        {{ reprobeBusy ? '偵測中…' : '🔄 重新偵測可設定的模組' }}
+                                        <ui-icon v-if="!reprobeBusy" name="refresh" />{{ reprobeBusy ? '偵測中…' : ' 重新偵測可設定的模組' }}
                                     </button>
                                     <span class="feedback-msg" :class="reprobeStatus.ok ? 'ok' : 'err'"
                                         v-if="reprobeStatus.msg">{{ reprobeStatus.msg }}</span>
@@ -912,7 +912,7 @@
                     <div class="modal-overlay" v-if="showLedHelp" @click.self="showLedHelp = false">
                         <div class="modal-box wide">
                             <div class="modal-header">
-                                <span>💡 LED 燈號說明</span>
+                                <span><ui-icon name="bulb" /> LED 燈號說明</span>
                                 <button class="modal-close" @click="showLedHelp = false">✕</button>
                             </div>
                             <div class="modal-body">
@@ -1016,7 +1016,7 @@
                     <section class="panel">
                         <h2>連線設定</h2>
                         <div class="conn-form-block">
-                            <label class="field-label">設備 IP 位址</label>
+                            <label class="field-label">控制模組 IP 位址</label>
                             <div class="conn-form">
                                 <!-- 可自由輸入的下拉：歷史清單只是捷徑，永遠保留手動打字 -->
                                 <div class="ip-picker" :class="{ open: ipPickerOpen }">
@@ -1055,7 +1055,7 @@
                         <div class="conn-scan">
                             <div class="action-row">
                                 <button class="btn btn-ghost" @click="scanDevices" :disabled="ipScanBusy">
-                                    {{ ipScanBusy ? '掃描中…' : '🔍 掃描網段找設備' }}
+                                    <ui-icon v-if="!ipScanBusy" name="search" />{{ ipScanBusy ? '掃描中…' : ' 掃描網段找設備' }}
                                 </button>
                                 <select v-model="ipIfaceSel" class="iface-sel" title="多網卡環境請指定設備所在的網卡">
                                     <option value="">全部網卡</option>
@@ -1167,7 +1167,7 @@
 
                         <div class="action-row">
                             <button class="btn" @click="scanDevices" :disabled="ipScanBusy">
-                                {{ ipScanBusy ? '掃描中…' : '🔍 掃描網段' }}
+                                <ui-icon v-if="!ipScanBusy" name="search" />{{ ipScanBusy ? '掃描中…' : ' 掃描網段' }}
                             </button>
                             <span class="feedback-msg err" v-if="ipScanError">{{ ipScanError }}</span>
                         </div>
@@ -1206,7 +1206,7 @@
                             <!-- 清單只寫「做什麼」，不解釋原理——原理屬於技術文件。
                                  由實體往上排：最常見、最好查的在前面。 -->
                             <div v-else class="placeholder scan-empty">
-                                <div class="placeholder-icon">🔍</div>
+                                <div class="placeholder-icon"><ui-icon name="search" /></div>
                                 <div class="placeholder-title">未發現設備</div>
                                 <div class="placeholder-desc">請依序嘗試：</div>
                                 <ol class="scan-hint-list">
@@ -1222,7 +1222,7 @@
                                         這種情況掃描找不到它，請改用下方功能。
                                     </p>
                                     <button class="btn" @click="goToRescue">
-                                        🚑 改用「新控制模組初始設定」
+                                        <ui-icon name="rescue" /> 改用「新控制模組初始設定」
                                     </button>
                                 </div>
                             </div>
@@ -1282,7 +1282,7 @@
                         </div>
 
                         <p class="hint-text need-conn-note" v-if="!state.connected">
-                            🔌 本區塊需<strong>先連線至控制模組</strong>才能操作。還沒有連線的話，
+                            <ui-icon name="plug" /> 本區塊需<strong>先連線至控制模組</strong>才能操作。還沒有連線的話，
                             請先用上方「搜尋 CAPAROC 控制模組」找到它並連線；全新、還沒有 IP 的模組請用最下方的
                             「新控制模組初始設定」。
                         </p>
@@ -1345,7 +1345,7 @@
                         </p>
 
                         <p class="hint-text need-conn-note" v-if="!state.connected">
-                            🔌 本區塊需<strong>先連線至控制模組</strong>才能操作。
+                            <ui-icon name="plug" /> 本區塊需<strong>先連線至控制模組</strong>才能操作。
                             請先用上方「搜尋 CAPAROC 控制模組」找到它並連線。
                         </p>
                         <template v-else>
@@ -1408,7 +1408,7 @@
 
                         <div class="action-row">
                             <button class="btn" @click="detectMac" :disabled="macBusy">
-                                {{ macBusy ? '監聽中…最長 90 秒' : '📡 偵測 DHCP 廣播中的設備' }}
+                                <ui-icon v-if="!macBusy" name="antenna" />{{ macBusy ? '監聽中…最長 90 秒' : ' 偵測 DHCP 廣播中的設備' }}
                             </button>
                             <button class="btn btn-ghost" v-if="macBusy" @click="cancelDhcpOp"
                                 :disabled="dhcpCancelBusy">✕ 中斷</button>

@@ -243,8 +243,29 @@ def discover_devices(timeout: float = 2.0, broadcasts: list[str] | None = None,
         except OSError:
             pass   # 綁不上就退回讓 OS 自行選擇，至少不要整個掃描失敗
     try:
+        # 逐一送出，**單一位址失敗不可中斷整批**。
+        # 「全部網卡」模式會把每張網卡的廣播位址都送一次，其中很容易有送不出去的：
+        #   WinError 10051（網路無法連線）—— 網卡沒接線、VPN/虛擬介面沒有實際路由
+        #   WinError 10049（位址無法使用）—— socket 已綁在別張網卡上
+        # 這些是多網卡機器的**常態**，不是錯誤。先前沒有 try 導致整個 discover()
+        # 拋例外、Web 端回 HTTP 500，使用者看到「掃描失敗」卻不知道其實只是
+        # 某張閒置網卡送不出去，能通的那張根本沒被試到。
+        sent, failed = 0, []
         for bcast in (broadcasts if broadcasts else get_broadcast_addresses()):
-            sock.sendto(pkt, (bcast, EIP_PORT))
+            try:
+                sock.sendto(pkt, (bcast, EIP_PORT))
+                sent += 1
+            except OSError as exc:
+                failed.append(f"{bcast}({exc.errno})")
+
+        # 一個都沒送出去才是真的失敗——此時繼續等回應只是白白耗掉 timeout。
+        if sent == 0:
+            raise OSError(
+                "所有廣播位址都送不出去"
+                + (f"：{', '.join(failed)}" if failed else "")
+                + "。請確認網路線已接上，或改指定設備所在的網卡。"
+            )
+
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:

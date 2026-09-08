@@ -338,3 +338,60 @@ def test_arp_table_no_arp_command_returns_empty(monkeypatch):
 ])
 def test_is_static_arp_mac(mac, is_static):
     assert core._is_static_arp_mac(mac) is is_static
+
+
+# ── discover_devices：單一廣播位址失敗不可中斷整批 ──────────────────────────
+# 回歸防線（2026-09-08）：多網卡機器上「全部網卡」掃描原本必定失敗——
+# 迴圈裡任何一個 sendto 拋 OSError 就中斷，設備所在網段的位址根本沒被試到。
+# 使用者看到的是 HTTP 500「掃描失敗」，且會誤以為是功能限制而改用指定網卡。
+
+class _FakeSock:
+    """只讓指定的廣播位址送得出去，其餘拋 WinError 10051（網路無法連線）。"""
+
+    def __init__(self, ok_targets):
+        self._ok = ok_targets
+        self.sent = []
+
+    def setsockopt(self, *a):
+        pass
+
+    def settimeout(self, *a):
+        pass
+
+    def bind(self, *a):
+        pass
+
+    def close(self):
+        pass
+
+    def sendto(self, _pkt, addr):
+        if addr[0] not in self._ok:
+            raise OSError(10051, "網路無法連線")
+        self.sent.append(addr[0])
+
+    def recvfrom(self, _n):
+        raise TimeoutError()      # socket.timeout 的別名（Py3.10+）
+
+
+def test_discover_devices_survives_unreachable_broadcast(monkeypatch):
+    """閒置網卡送不出去時，仍必須繼續嘗試其餘位址。"""
+    bad, good = "169.254.255.255", "192.168.51.255"
+    fake = _FakeSock({good})
+    monkeypatch.setattr(core.socket, "socket", lambda *a, **k: fake)
+
+    # 不可拋例外；壞位址排在前面，正是原 bug 會中斷的順序
+    core.discover_devices(timeout=0.01, broadcasts=[bad, good])
+
+    assert good in fake.sent, "壞位址中斷了整批送出——正是原 bug 的樣態"
+    assert bad not in fake.sent
+
+
+def test_discover_devices_raises_only_when_all_broadcasts_fail(monkeypatch):
+    """全部送不出去才算真的失敗（此時等回應只是白耗 timeout）。"""
+    fake = _FakeSock(set())
+    monkeypatch.setattr(core.socket, "socket", lambda *a, **k: fake)
+
+    with pytest.raises(OSError) as ei:
+        core.discover_devices(timeout=0.01, broadcasts=["10.0.0.255", "10.0.1.255"])
+    # 訊息要能指引使用者，不是丟一個裸 errno
+    assert "網卡" in str(ei.value) or "網路線" in str(ei.value)

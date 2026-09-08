@@ -35,8 +35,12 @@ from paths import CONFIG_DIR
 _NOMINAL_MIN, _NOMINAL_MAX = app_config.nominal_range()
 
 try:
-    from logging_manager import setup as _log_setup, get_logger
+    from logging_manager import setup as _log_setup, get_logger, install_crash_logging
     _log_setup()
+    # 未捕捉例外原本只留在 console（print/traceback 與 log 檔是兩條獨立管道）。
+    # 補上這個安全網後，即使打包成 console=False（無視窗）版本，程式崩潰時
+    # 仍能在 log 檔留下記錄，不會無聲無息地消失。
+    install_crash_logging()
 except ImportError:
     import logging
     def get_logger(name='caparoc'):

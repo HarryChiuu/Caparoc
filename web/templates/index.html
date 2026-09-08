@@ -27,6 +27,16 @@
                 <span class="brand">CAPAROC 電子設備斷路器系統 控制工具</span>
             </div>
             <div class="topbar-right">
+                <!-- DEMO 模式標記 + 一鍵離開。放在 topbar 最前面而非設定頁裡：
+                     使用者在 demo 下看到的每個數字都是假的，這件事必須隨時在
+                     視線內，且要能立刻退出，不必去翻設定頁。 -->
+                <div class="demo-badge" v-if="appVersion?.demo">
+                    <span class="demo-badge-text">DEMO 模擬模式</span>
+                    <button class="btn-sm" @click="askSwitchMode(false)" :disabled="modeSwitching">
+                        {{ modeSwitching ? '切換中…' : '離開' }}
+                    </button>
+                </div>
+                <div class="topbar-sep" v-if="appVersion?.demo"></div>
                 <div class="conn-bar">
                     <span class="dot" :class="state.connected ? 'dot-on' : 'dot-off'"></span>
                     <span class="conn-label">
@@ -1466,6 +1476,24 @@
                             <p class="hint-text">按下後最長等 2 分鐘讓設備送出 DHCP 請求。</p>
                         </template>
                     </details>
+
+                    <!-- DEMO 模擬模式（放本頁最下方：這是給展示／教學用的模式切換，
+                         不是日常操作，不該擋在真正要用的功能前面）-->
+                    <section class="panel" v-if="!appVersion?.demo">
+                        <h2>DEMO 模擬模式</h2>
+                        <p class="hint-text">
+                            以模擬資料執行，不連線任何實際設備，可用來熟悉介面或展示功能。
+                            切換後<strong>目前連線的控制模組會斷線</strong>，服務會自動重新啟動。
+                        </p>
+                        <div class="action-row">
+                            <button class="btn" @click="askSwitchMode(true)" :disabled="modeSwitching">
+                                {{ modeSwitching ? '切換中…' : '啟動 DEMO 模擬模式' }}
+                            </button>
+                            <span class="feedback-msg err" v-if="modeSwitchError">{{ modeSwitchError }}</span>
+                        </div>
+                    </section>
+
+
                     <!-- 確認對話框 -->
                     <div class="modal-overlay" v-if="ipConfirmOpen" @click.self="ipConfirmOpen = false">
                         <div class="modal-box wide">
@@ -1508,6 +1536,38 @@
                 </template>
 
             </main>
+
+            <!-- 模式切換確認：進入 demo 會讓實機斷線，屬於不可手滑的操作。
+                 **刻意放在 </main> 外面**——觸發它的「離開 DEMO」按鈕在 topbar，
+                 任何頁面都按得到；放在某一頁的 template 裡的話，不在那頁時
+                 彈窗根本不會被渲染，按了等於沒反應（實測踩過）。 -->
+            <div class="modal-overlay" v-if="modeConfirmOpen" @click.self="modeConfirmOpen = false">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <span>{{ modeConfirmTarget ? '啟動 DEMO 模擬模式？' : '離開 DEMO 模擬模式？' }}</span>
+                        <button class="modal-close" @click="modeConfirmOpen = false">✕</button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="hint-text warn-inline" v-if="modeConfirmTarget">
+                            ⚠️ 服務會<strong>重新啟動</strong>，目前連線的控制模組將會<strong>斷線</strong>。
+                            重啟後畫面上所有數值都是<strong>模擬資料</strong>，不代表任何實際設備。
+                        </p>
+                        <p class="hint-text warn-inline" v-else>
+                            ⚠️ 服務會<strong>重新啟動</strong>並回到實機模式，
+                            重啟後需要重新連線控制模組。
+                        </p>
+                        <p class="hint-text">
+                            重新啟動約需數秒，本頁會自動重新載入；若逾時未恢復，請手動重新整理。
+                        </p>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-ghost" @click="modeConfirmOpen = false">取消</button>
+                        <button class="btn btn-danger" @click="confirmSwitchMode">
+                            確認{{ modeConfirmTarget ? '啟動' : '離開' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
 
     </div>

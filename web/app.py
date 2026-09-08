@@ -359,6 +359,10 @@ def get_version():
         "version": APP_VERSION,
         "build_hash": BUILD_HASH,
         "version_string": VERSION_STRING,
+        # demo 旗標放這裡而非 /api/status：它和版本一樣是**行程生命週期內的
+        # 常數**（啟動參數決定，執行中不會變），跟著 1 Hz 狀態推送只是浪費。
+        # 前端據此決定要顯示「進入 demo」還是「離開 demo」。
+        "demo": _DEMO_MODE,
     }
 
 
@@ -637,6 +641,13 @@ async def api_reprobe_nominal():
 # 完全不會執行，CIP session 無法正常關閉。
 _UVICORN_SERVER = None
 
+# 重啟後要換上的參數。None＝一般關閉，不重啟；有值時 lifespan 結束後
+# 用它取代目前行程（見 __main__ 區塊尾端）。刻意用模組層變數而非直接在
+# api_restart_demo() 裡呼叫 execv——execv 必須在 uvicorn.Server.run() 真正
+# 返回之後才能做，否則會在 WebSocket／背景執行緒都還沒收尾時就把行程換掉，
+# 連線中的用戶端會收到不乾不脆的連線中斷，而不是這次改動要的「重啟」觀感。
+_RESTART_ARGV: list[str] | None = None
+
 
 def _request_server_exit():
     """跨平台優雅關閉：設定 should_exit 讓 uvicorn 走完 lifespan shutdown。"""
@@ -658,6 +669,45 @@ async def api_shutdown():
         _request_server_exit()
 
     asyncio.create_task(_do_shutdown())
+
+
+@app.post("/api/restart-mode")
+async def api_restart_mode(demo: bool = Query(...)):
+    """
+    重啟伺服器並切換 demo／實機模式。兩個方向共用同一條路徑。
+
+    ⚠️ 這是「切模式」，不是「示範功能」——切進 demo 會讓原本連線的**真實
+    設備斷線**，所有分頁都會被踢回連線設定頁。這正是進入 demo 的按鈕被放在
+    「初始設定」頁最下方、且要求二次確認的理由：不該讓人手滑點到。
+    反向（離開 demo）風險低得多——demo 沒有真實連線可斷——所以那顆按鈕
+    常駐在右上角的 DEMO 標記旁，一步就能回去。
+
+    切到目前已在的模式直接拒絕：那是無意義的重啟，只會讓使用者困惑於
+    「我按了之後到底改變了什麼」。
+    """
+    global _RESTART_ARGV
+    if demo == _DEMO_MODE:
+        raise HTTPException(
+            status_code=409,
+            detail="目前已經是 demo 模式" if demo else "目前已經是實機模式")
+
+    # 以現有啟動參數為基礎增刪 --demo，其餘（--port 等）原樣保留：重啟後
+    # 監聽同一個埠，前端才能對著同一個網址等待，不需要使用者記另一個位址。
+    argv = [a for a in sys.argv if a != "--demo"]
+    if demo:
+        argv.append("--demo")
+    _RESTART_ARGV = argv
+
+    _WEB_LOGGER.log(_SYSTEM_LEVEL,
+                     f"收到切換{'demo' if demo else '實機'}模式請求，伺服器準備重啟",
+                     extra={'log_module': 'WEB'})
+
+    async def _do_restart():
+        await asyncio.sleep(0.3)
+        _request_server_exit()
+
+    asyncio.create_task(_do_restart())
+    return {"restarting": True, "demo": demo}
     return {"success": True}
 
 
@@ -1406,3 +1456,23 @@ if __name__ == "__main__":
     _config = uvicorn.Config(app, host="0.0.0.0", port=PORT)
     _UVICORN_SERVER = uvicorn.Server(_config)
     _UVICORN_SERVER.run()
+
+    # run() 返回代表 lifespan shutdown 已跑完（設備已斷線、背景執行緒已收尾）。
+    # 只有在這裡才能安全地把行程換掉——run() 過程中呼叫 execv 會讓還沒結束
+    # 的 shutdown 流程被腰斬，用戶端看到的是連線中斷，不是重啟。
+    #
+    # 用 execv 而非另外 spawn 一個子行程：exe 打包後只有這一支執行檔，
+    # 沒有 python.exe 可呼叫；execv 直接用同一支執行檔＋新參數取代目前
+    # 行程，開發模式（python web/app.py）與打包後（sys.executable 是
+    # exe 自己）都適用，不必分兩套邏輯。
+    if _RESTART_ARGV is not None:
+        print(f"[CAPAROC] 重新啟動並切換模式... {' '.join(_RESTART_ARGV)}")
+        # frozen（打包後的 exe）：sys.executable 就是這支 exe，argv[0] 也是它，
+        #   重複帶上會讓 exe 把自己的路徑當成第一個參數 → 丟掉 argv[0]。
+        # 開發模式：sys.executable 是 python.exe，argv[0] 是腳本路徑，
+        #   **必須保留** argv[0]，否則 python 收到的第一個參數是 --port，
+        #   會當成自己的選項並以 "unknown option --port" 退出（實測踩過）。
+        if getattr(sys, "frozen", False):
+            os.execv(sys.executable, [sys.executable] + _RESTART_ARGV[1:])
+        else:
+            os.execv(sys.executable, [sys.executable] + _RESTART_ARGV)

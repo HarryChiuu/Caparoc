@@ -465,6 +465,61 @@ const app = createApp({
             } catch (_) { }   // 讀不到就不顯示，不干擾其他面板
         }
 
+        // ==================== DEMO 模式切換 ====================
+        // demo 是**啟動參數**決定的，不能在執行中切換——按鈕實際做的是
+        // 讓伺服器帶新參數重啟自己（見 web/app.py 的 /api/restart-mode）。
+        // 因此這裡的重點是「等它回來」：重啟期間伺服器整個消失，任何請求
+        // 都會失敗，必須輪詢到它重新應答才能重新載入頁面。
+        const modeSwitching = ref(false);
+        const modeSwitchError = ref('');
+        const modeConfirmOpen = ref(false);
+        const modeConfirmTarget = ref(false);   // true=要進 demo，false=要離開
+
+        function askSwitchMode(toDemo) {
+            modeConfirmTarget.value = toDemo;
+            modeSwitchError.value = '';
+            modeConfirmOpen.value = true;
+        }
+
+        async function confirmSwitchMode() {
+            modeConfirmOpen.value = false;
+            if (modeSwitching.value) return;
+            modeSwitching.value = true;
+            modeSwitchError.value = '';
+            try {
+                const r = await fetch('/api/restart-mode?demo=' + modeConfirmTarget.value,
+                    { method: 'POST' });
+                if (!r.ok) {
+                    const body = await r.json().catch(() => ({}));
+                    modeSwitchError.value = body.detail ?? ('切換失敗 (HTTP ' + r.status + ')');
+                    modeSwitching.value = false;
+                    return;
+                }
+            } catch (e) {
+                // 伺服器可能在回應送達前就開始關閉——這不是失敗，繼續往下等它回來
+            }
+            _waitForServerBack();
+        }
+
+        // 輪詢等待伺服器重啟完成。重啟期間 fetch 一定失敗（連線被拒），
+        // 所以「失敗」是預期中的過程，不是錯誤；只有等到成功應答才重新載入。
+        function _waitForServerBack() {
+            const deadline = Date.now() + 60000;     // 上限 60 秒
+            const tick = async () => {
+                if (Date.now() > deadline) {
+                    modeSwitching.value = false;
+                    modeSwitchError.value = '重啟逾時，請手動重新整理頁面';
+                    return;
+                }
+                try {
+                    const r = await fetch('/api/version', { cache: 'no-store' });
+                    if (r.ok) { location.reload(); return; }
+                } catch (_) { }
+                setTimeout(tick, 1000);
+            };
+            setTimeout(tick, 2000);   // 先給伺服器 2 秒把舊行程收乾淨
+        }
+
         // ==================== IP 設定頁 ====================
         // 本區塊的 state 與函式刻意集中在一起，日後若要抽成 composable 可整段搬走。
 
@@ -1625,6 +1680,8 @@ const app = createApp({
             webifInfo, webifInfoRefreshing, webifUnavailable, webifHasFaults, refreshWebifInfo,
             showLedHelp,
             appVersion,
+            modeSwitching, modeSwitchError, modeConfirmOpen, modeConfirmTarget,
+            askSwitchMode, confirmSwitchMode,
             limits,
             nominalInputs, nominalFeedback, nominalBusy, batchNominal, batchStatus, batchBusy,
             setNominal, setAllNominal,

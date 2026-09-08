@@ -1438,8 +1438,28 @@ if __name__ == "__main__":
     PORT = _resolve_port()
     URL = f"http://localhost:{PORT}"
 
+    def _open_browser(url: str) -> None:
+        """
+        開啟預設瀏覽器，**不留下閃過的黑視窗**。
+
+        `webbrowser.open()` 在 Windows 上是透過中介行程去呼叫預設瀏覽器，
+        那個中介會開一個 console 視窗再立刻關掉——使用者看到的就是啟動時
+        「瞬間跳出一個視窗又消失」，會誤以為程式出錯了。
+
+        `os.startfile()` 是 Windows 原生 API，直接交給 shell 處理，不產生
+        任何中介視窗。非 Windows 平台沒有這支函式，退回 webbrowser。
+        """
+        try:
+            os.startfile(url)          # type: ignore[attr-defined]  (Windows only)
+        except AttributeError:
+            webbrowser.open(url)       # 非 Windows
+        except OSError:
+            # 沒有設定預設瀏覽器等情況：不該讓開瀏覽器失敗影響伺服器運作，
+            # 使用者仍可自行輸入網址。
+            print(f"[CAPAROC] 無法自動開啟瀏覽器，請手動開啟 {url}")
+
     # 等伺服器就緒後再開瀏覽器（延遲 1.5 秒）
-    threading.Timer(1.5, lambda: webbrowser.open(URL)).start()
+    threading.Timer(1.5, _open_browser, args=(URL,)).start()
 
     mode_label = " [DEMO]" if _DEMO_MODE else ""
     print(f"[CAPAROC{mode_label}] v{APP_VERSION} 伺服器啟動中... 開啟 {URL}")

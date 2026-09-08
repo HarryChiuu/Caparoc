@@ -1458,8 +1458,16 @@ if __name__ == "__main__":
             # 使用者仍可自行輸入網址。
             print(f"[CAPAROC] 無法自動開啟瀏覽器，請手動開啟 {url}")
 
-    # 等伺服器就緒後再開瀏覽器（延遲 1.5 秒）
-    threading.Timer(1.5, _open_browser, args=(URL,)).start()
+    # 等伺服器就緒後再開瀏覽器（延遲 1.5 秒）。
+    #
+    # ⚠️ 模式切換重啟時**不開**：那條路徑上原本的分頁還開著、正在輪詢等
+    # 伺服器回來，等到了會自己 location.reload()。這裡若照常開瀏覽器，
+    # 使用者會多出一個分頁，而舊分頁也還在——變成兩個都連著同一個服務。
+    # 旗標用環境變數傳給 execv 換上的新行程（見本檔尾端的重啟區塊）。
+    if os.environ.pop("CAPAROC_RESTARTED", None) is None:
+        threading.Timer(1.5, _open_browser, args=(URL,)).start()
+    else:
+        print("[CAPAROC] 模式切換重啟，沿用原分頁（不另開瀏覽器）")
 
     mode_label = " [DEMO]" if _DEMO_MODE else ""
     print(f"[CAPAROC{mode_label}] v{APP_VERSION} 伺服器啟動中... 開啟 {URL}")
@@ -1487,6 +1495,9 @@ if __name__ == "__main__":
     # exe 自己）都適用，不必分兩套邏輯。
     if _RESTART_ARGV is not None:
         print(f"[CAPAROC] 重新啟動並切換模式... {' '.join(_RESTART_ARGV)}")
+        # 告訴新行程「你是被重啟的」——它據此跳過自動開瀏覽器，避免使用者
+        # 多出一個分頁（原分頁會自己 reload）。execv 會繼承目前的環境變數。
+        os.environ["CAPAROC_RESTARTED"] = "1"
         # frozen（打包後的 exe）：sys.executable 就是這支 exe，argv[0] 也是它，
         #   重複帶上會讓 exe 把自己的路徑當成第一個參數 → 丟掉 argv[0]。
         # 開發模式：sys.executable 是 python.exe，argv[0] 是腳本路徑，

@@ -388,11 +388,16 @@ code {
     /* 字重不再於此加粗——.nav-item 本身已是 700，選中狀態靠底色與左側色條區分 */
 }
 
+/* 側邊欄圖示。SVG 而非 emoji——emoji 的顏色鎖在字型的彩色圖層裡，CSS 管不到，
+   無法跟著主題或 hover／active 變色。改用線條 SVG 後，顏色由 .nav-item 的
+   currentColor 繼承，三種狀態自動一致。
+   1.05rem(≈17px) → 21px：emoji 本身自帶留白，換成線條圖後視覺重量變輕，
+   同尺寸會顯得比原本小，故放大補回並略微超過。 */
 .nav-icon {
-    font-size: 1.05rem;
     flex-shrink: 0;
-    width: 22px;
-    text-align: center;
+    width: 21px;
+    height: 21px;
+    display: block;
 }
 
 .nav-label {

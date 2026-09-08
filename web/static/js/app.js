@@ -9,15 +9,49 @@ createApp({
 
         // 順序＝現場的操作流程：先看狀態（1-2）、再調參數（3）、
         // 出問題才查（4-5）、最後才是連線與初次架設（6-7）。
+        // 側邊欄圖示：**刻意用 SVG path 而非 emoji**。
+        // emoji 的顏色寫死在字型的彩色圖層裡，CSS 的 color 完全管不到它——
+        // 想讓圖示跟著主題（以及 hover／active 狀態）變色就只能換成向量。
+        // 這裡只存 path 資料，外框與 stroke="currentColor" 在 index.html，
+        // 於是圖示自動繼承 .nav-item 既有的三種顏色狀態，無須另寫規則。
+        // 全部採 24x24 檢視框、線條風格，與介面其餘部分的視覺重量一致。
+        const NAV_ICON_PATHS = {
+            // 通道控制：兩排開關（對應通道卡片的 ON/OFF）
+            dashboard: 'M4 5h16a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6zM17 8h.01'
+                + 'M4 13h16a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6zM7 16h.01',
+            // 設備監控：折線圖
+            charts: 'M3 3v16a2 2 0 0 0 2 2h16M7 15l3.5-4 3 3L21 7',
+            // 通道設定：閃電
+            'channel-settings': 'M13 2 4 14h7l-1 8 9-12h-7l1-8z',
+            // 系統狀態：資訊圓標（與上方「通道控制」的堆疊方框刻意不同形，
+            // 兩者在側邊欄相鄰，形狀相似會難以一眼分辨）
+            'system-status': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+            // 系統日誌：文件列表
+            logs: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h4',
+            // 連線設定：插頭
+            connection: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+            // 初始設定：齒輪
+            'ip-config': 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'
+                + 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06'
+                + 'a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09'
+                + 'A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83'
+                + 'l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09'
+                + 'A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83'
+                + 'l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09'
+                + 'a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83'
+                + 'l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09'
+                + 'a1.65 1.65 0 0 0-1.51 1z',
+        };
+
         const navItems = [
-            { page: 'dashboard', icon: '📊', label: '通道控制' },
-            { page: 'charts', icon: '📈', label: '設備監控' },
-            { page: 'channel-settings', icon: '⚡', label: '通道設定' },
-            { page: 'system-status', icon: '🖧', label: '系統狀態' },
-            { page: 'logs', icon: '📋', label: '系統日誌' },
-            { page: 'connection', icon: '🔌', label: '連線設定' },
-            { page: 'ip-config', icon: '⚙️', label: '初始設定' },
-        ];
+            { page: 'dashboard', label: '通道控制' },
+            { page: 'charts', label: '設備監控' },
+            { page: 'channel-settings', label: '通道設定' },
+            { page: 'system-status', label: '系統狀態' },
+            { page: 'logs', label: '系統日誌' },
+            { page: 'connection', label: '連線設定' },
+            { page: 'ip-config', label: '初始設定' },
+        ].map(i => ({ ...i, iconPath: NAV_ICON_PATHS[i.page] }));
 
         function navigate(page) {
             currentPage.value = page;

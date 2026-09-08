@@ -63,7 +63,14 @@
                 <ul class="nav-list">
                     <li v-for="item in navItems" :key="item.page" class="nav-item" :title="item.label"
                         :class="{ active: currentPage === item.page }" @click="navigate(item.page)">
-                        <span class="nav-icon">{{ item.icon }}</span>
+                        <!-- stroke="currentColor" 是關鍵：圖示自動繼承 .nav-item
+                             的一般／hover／active 三種顏色，不必為圖示另寫規則。
+                             path 資料在 app.js 的 NAV_ICON_PATHS。 -->
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.8"
+                            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path :d="item.iconPath" />
+                        </svg>
                         <span class="nav-label">{{ item.label }}</span>
                     </li>
                 </ul>

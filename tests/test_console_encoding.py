@@ -88,6 +88,39 @@ def test_force_safe_stdio_is_idempotent_and_never_raises():
         sys.stdout, sys.stderr = saved_out, saved_err
 
 
+def test_none_stream_replaced_with_something_isatty_can_call():
+    """
+    stdout 為 None 時必須被**換掉**，不能只是「呼叫不炸」就算數。
+
+    2026-09-08 實機踩到的真實故障：caparoc-quiet.exe（PyInstaller
+    console=False）下 sys.stdout/stderr 直接是 None。force_safe_stdio()
+    當時只防到「對 None 呼叫 reconfigure() 不拋例外」，但沒有換掉這個
+    None——於是 uvicorn 設定 logger 時呼叫 sys.stderr.isatty() 直接
+    AttributeError，程式在任何畫面出現之前就崩潰。
+
+    本測試釘住「換掉」這個行為，而不只是「不崩潰」：換掉之後的物件
+    必須真的能被當成流來用（write／isatty 可呼叫），這樣才擋得住
+    uvicorn 那類函式庫的呼叫。
+    """
+    saved_out, saved_err = sys.stdout, sys.stderr
+    try:
+        sys.stdout = sys.stderr = None
+        force_safe_stdio()
+
+        assert sys.stdout is not None, "stdout 仍是 None——windowed exe 下會讓 uvicorn 崩潰"
+        assert sys.stderr is not None, "stderr 仍是 None——windowed exe 下會讓 uvicorn 崩潰"
+
+        # 這正是踩到的那一行呼叫：uvicorn.logging 用它判斷要不要上色輸出
+        assert sys.stderr.isatty() is False
+        assert sys.stdout.isatty() is False
+
+        # print() 走的是 write()，必須能正常呼叫且不拋例外
+        print("測試輸出", file=sys.stdout)
+        sys.stdout.flush()
+    finally:
+        sys.stdout, sys.stderr = saved_out, saved_err
+
+
 def test_entry_points_call_force_safe_stdio():
     """三個進入點都必須在任何輸出之前掛上防護（靜態檢查，不需依賴套件）。"""
     for rel in ("web/app.py", "src/caparoc_controller.py", "src/caparoc_ip_config.py"):

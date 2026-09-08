@@ -27,18 +27,65 @@
 
     from console_io import force_safe_stdio
     force_safe_stdio()
+
+── 第二個問題：PyInstaller windowed 模式下 sys.stdout 是 None ──────────
+2026-09-08 實測 `caparoc-quiet.exe`（`console=False`）：程式**啟動就崩潰**，
+log 留下：
+
+    AttributeError: 'NoneType' object has no attribute 'isatty'
+    ValueError: Unable to configure formatter 'default'
+
+根因是 uvicorn 設定 logger 時會呼叫 `sys.stderr.isatty()` 判斷要不要上色。
+`console=False` 打包出的 exe 沒有任何 console 可接，`sys.stdout` 與
+`sys.stderr` 直接是 **None**，不是「無法寫入的流」——`stream.reconfigure()`
+那段 try/except 早就防到了 stream 是 None 的情況本身不會讓程式崩潰，但
+**沒有換掉這個 None**，於是後面任何函式庫（uvicorn、logging.StreamHandler
+等）只要對它呼叫方法就會炸。
+
+**修法**：is None 時換成一個吃得下任何呼叫、什麼都不做的假流，而不是留著
+None 讓每個呼叫端各自處理。這是 `pythonw.exe` / windowed exe 的通用陷阱，
+不是本專案獨有——但只有真的打包成 windowed 模式才會發生，開發模式下
+`sys.stdout` 永遠是真的 stream，故先前的試打包（console=True）沒踩到過。
 """
 
 import sys
 
 
+class _NullStream:
+    """裝不下任何東西也不會抱怨的假流，換掉 windowed exe 底下的 None。
+
+    只實作函式庫實際會呼叫到的方法——這不是要偽裝成完整的 file-like
+    物件，只是不讓「stdout 是 None」這件事把非本專案程式碼（uvicorn、
+    logging）炸掉。
+    """
+
+    def write(self, *_a, **_k):
+        return 0
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
 def force_safe_stdio() -> None:
-    """讓 print 不會因為主控台編碼裝不下某個字元而拋 UnicodeEncodeError。"""
+    """讓 print 不會因為主控台編碼裝不下某個字元而拋 UnicodeEncodeError。
+
+    同時處理 windowed exe 下 stdout/stderr 為 None 的情況——見上方模組
+    docstring「第二個問題」。
+    """
     for name in ("stdout", "stderr"):
         stream = getattr(sys, name, None)
+        if stream is None:
+            # windowed 模式（PyInstaller console=False）：沒有 None 可
+            # reconfigure，直接換成假流。必須先做這步，否則下面的
+            # reconfigure 呼叫在 stream 為 None 時雖不崩潰，但也留不下
+            # 任何看得懂 isatty() 的東西給後面的函式庫用。
+            setattr(sys, name, _NullStream())
+            continue
         try:
-            # pythonw / 無主控台時 stream 可能是 None 或不支援 reconfigure；
-            # 這裡失敗只代表「沒得保護」，不該讓程式起不來，故一律吞掉。
             stream.reconfigure(errors="replace")
         except Exception:
+            # 理由同上：沒得保護不該讓程式起不來，一律吞掉。
             pass

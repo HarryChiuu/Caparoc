@@ -7,7 +7,19 @@ CAPAROC 控制工具 — PyInstaller 打包設定（Phase 5.3）。
     python packaging/write_build_info.py        ← 不可省略，理由見下
     pyinstaller packaging/caparoc.spec --noconfirm
 
-產物：dist/caparoc.exe（單一執行檔）
+產物：
+    dist/caparoc.exe        （有 console，診斷用）
+    dist/caparoc-quiet.exe  （無 console，現場交付用）
+兩者共用同一份 Analysis（依賴只分析一次），差別只在 console 開關。
+
+── 為什麼兩者都要出（2026-09-08 決定）─────────────────────────────
+console=True 能看到啟動訊息、連線狀態、未捕捉例外的 traceback——現場
+除錯的第一手線索；但雙擊會多跳一個黑視窗，可能被現場人員誤關或覺得
+礙眼。console=False 乾淨，但這麼做**前提是**未捕捉例外不能無聲消失，
+已在 src/logging_manager.py 補上 install_crash_logging()（sys.excepthook /
+threading.excepthook 兩者都導進 log 檔）——這件事沒做完前不該出
+無 console 版本，否則等於把診斷能力直接關掉。
+兩個版本行為完全相同，只差看不看得到那個黑視窗，各自需要時對應著用。
 
 ── 🔴 為什麼一定要先 conda activate caparoc ────────────────────────
 未啟用環境時打包，`_ctypes` / `_ssl` / `_bz2` / `pyexpat` 依賴的
@@ -78,25 +90,33 @@ a = Analysis(
 
 pyz = PYZ(a.pure)                     # noqa: F821
 
-exe = EXE(                            # noqa: F821
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name='caparoc',
-    debug=False,
+# 共用參數：兩個 EXE 除了 name 與 console 之外完全一致，避免各寫一份、
+# 改一處忘了改另一處。
+_EXE_COMMON = dict(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    # console=True：本程式會在主控台印出設定檔／日誌路徑與連線狀態，
-    # 現場出問題時那些訊息是第一手線索，關掉視窗等於關掉診斷能力。
-    console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+exe_console = EXE(                    # noqa: F821
+    pyz, a.scripts, a.binaries, a.datas, [],
+    name='caparoc',
+    debug=False,
+    console=True,      # 診斷用：啟動訊息、連線狀態、未捕捉例外的 traceback
+    **_EXE_COMMON,
+)
+
+exe_quiet = EXE(                      # noqa: F821
+    pyz, a.scripts, a.binaries, a.datas, [],
+    name='caparoc-quiet',
+    debug=False,
+    console=False,     # 現場交付用：雙擊無黑視窗
+    **_EXE_COMMON,
 )

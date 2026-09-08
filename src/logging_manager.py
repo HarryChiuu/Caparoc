@@ -22,6 +22,8 @@ import logging
 import logging.handlers
 import os
 import queue
+import sys
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -60,6 +62,59 @@ def get_logger(name: str = 'caparoc') -> logging.Logger:
 def get_instance() -> Optional['LogManager']:
     """取得 LogManager 單例（可能為 None）。"""
     return _instance
+
+
+def install_crash_logging() -> None:
+    """
+    把未捕捉例外導進 log 檔，不再只留在 console。
+
+    ── 為什麼需要這支 ──────────────────────────────────────────────
+    本專案的 print／traceback 與 log 檔是**兩條完全獨立的管道**：
+    `logger.error()` 記的東西會進 log 檔，但未捕捉例外的 traceback 預設
+    只印到 stderr，log 檔完全看不到（已用 demo 模式實測驗證過這個落差）。
+
+    只要程式跑在**有 console 的模式**，這條落差還無傷大雅——traceback
+    印在畫面上，操作員看得到。但一旦打包成 `console=False`（無視窗）
+    的版本，stderr 沒有地方顯示，未捕捉例外會**無聲無息地讓程式消失**，
+    沒有任何線索可查。這支函式就是補上這個安全網，讓兩種打包形式都能
+    在 log 檔留下記錄，而非讓「要不要開 console」決定「查不查得出問題」。
+
+    ── 涵蓋範圍 ────────────────────────────────────────────────────
+    `sys.excepthook`      — 主執行緒未捕捉的例外
+    `threading.excepthook` — 背景執行緒未捕捉的例外（monitor/心跳等背景
+                              執行緒眾多，主執行緒的 hook 涵蓋不到它們，
+                              兩者必須分開裝，各自有獨立的例外傳播路徑）
+
+    ⚠️ **必須在 setup() 之後呼叫**——沒有 logger 時退化成什麼都不做，
+    不會讓程式因為裝 hook 本身而崩潰。
+    """
+    logger = get_logger()
+
+    def _log_and_default(exc_type, exc_value, exc_tb):
+        # 使用者主動 Ctrl+C：這是正常的離開方式，不是程式錯誤，
+        # 記錄下來只會在每次關閉時製造一則無意義的 ERROR log。
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_tb)
+            return
+        logger.error(
+            "未捕捉的例外（主執行緒）",
+            exc_info=(exc_type, exc_value, exc_tb),
+            extra={'log_module': 'CRASH'},
+        )
+        # 仍呼叫原生 hook：console 模式下 stderr 照樣看得到，行為不變，
+        # 這支函式只是「額外」寫進 log，不取代原本的輸出。
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+    def _log_thread_exc(args):
+        logger.error(
+            f"未捕捉的例外（背景執行緒 {args.thread.name}）",
+            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+            extra={'log_module': 'CRASH'},
+        )
+        threading.__excepthook__(args)
+
+    sys.excepthook = _log_and_default
+    threading.excepthook = _log_thread_exc
 
 
 def cleanup_old_logs(retention_days: int = None) -> list[str]:

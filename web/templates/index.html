@@ -18,7 +18,11 @@
 </head>
 
 <body>
-    <div id="app">
+    <!-- v-cloak：Vue 掛載前先把整個 app 藏起來（樣式見 style.css）。
+         沒有它的話，瀏覽器會先照原始 HTML 畫一次——此時 v-if 尚未生效，
+         那些預設關閉的 modal 會**原樣顯示出來**，直到 Vue 接管才消失，
+         使用者看到的就是開啟網頁瞬間閃過一個視窗。 -->
+    <div id="app" v-cloak>
 
         <!-- 頂部固定列 -->
         <header class="topbar">

@@ -246,6 +246,25 @@ code {
     font-size: 0.88rem;
 }
 
+/* DEMO 模式標記。刻意用警示色而非主題色：使用者在 demo 下看到的每個數值
+   都是假的，這個標記必須一眼就看出「現在不是真的」，不能融進介面裡。 */
+.demo-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: rgba(250, 170, 0, 0.14);
+    border: 1px solid var(--warn);
+}
+
+.demo-badge-text {
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--warn);
+}
+
 .dot {
     width: 9px;
     height: 9px;

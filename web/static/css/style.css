@@ -1421,6 +1421,11 @@ code {
     margin-bottom: 4px;
 }
 
+/* 置中版：用於 .panel.center 這類本身置中的區塊 */
+.action-row-center {
+    justify-content: center;
+}
+
 /* 進階/例外流程摺疊區 */
 .adv-panel > summary {
     cursor: pointer;

@@ -93,6 +93,19 @@
             <!-- 主內容區域 -->
             <main class="main-content">
 
+                <!-- 改 IP／救援進行中的全域橫幅。
+                     這兩件事最長要跑 30~190 秒，期間側邊欄沒鎖、使用者可以切頁，
+                     但回饋訊息只長在 IP 設定頁裡——切走再回來會看到「按鈕 disabled
+                     卻沒有任何說明」的畫面，比不做提示更像當機。橫幅放在 <main>
+                     最上方，任何頁面都看得到作業還在跑。 -->
+                <div class="busy-banner" v-if="ipApplyBusy || rescueBusy">
+                    <span class="busy-dot"></span>
+                    <span class="busy-text">{{ (ipApplyBusy ? ipApplyFeedback.msg : rescueFeedback.msg)
+                        || '處理中…請稍候' }}</span>
+                    <button class="btn btn-sm btn-ghost" v-if="currentPage !== 'ip-config'"
+                        @click="navigate('ip-config')">前往查看</button>
+                </div>
+
                 <!-- 通道控制（側邊欄名稱；頁面內容維持原樣） -->
                 <template v-if="currentPage === 'dashboard'">
 

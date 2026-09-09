@@ -671,7 +671,18 @@ const app = createApp({
         // 只在文字裡提到它等於要使用者自己找。這裡直接展開並捲過去。
         const rescuePanel = ref(null);
 
+        // 也可能從別頁呼叫（例如未連線提示區的「新控制模組」按鈕）。
+        // 這時 rescuePanel 還沒掛載，得先切頁、等 Vue render 完才拿得到 ref。
         function goToRescue() {
+            if (currentPage.value !== 'ip-config') {
+                navigate('ip-config');
+                nextTick(_openRescuePanel);
+                return;
+            }
+            _openRescuePanel();
+        }
+
+        function _openRescuePanel() {
             const el = rescuePanel.value;
             if (!el) return;
             el.open = true;                 // <details> 展開
@@ -715,7 +726,7 @@ const app = createApp({
         async function detectMac() {
             if (macBusy.value) return;
             if (!ipIfaceSel.value) {
-                macError.value = '請先在上方選擇設備所在的網卡（不能用「全部網卡」）';
+                macError.value = '請先在上面的欄位選擇設備所在的網卡（不能用「全部網卡」）';
                 return;
             }
             macBusy.value = true;

@@ -170,10 +170,20 @@
                         </div>
                     </section>
 
+                    <!-- 兩條出路：已知 IP 的走「連線設定」；全新模組還沒有 IP，
+                         走哪裡都連不上——直接給它一個入口，不必自己摸到 IP 設定頁底部。 -->
                     <section class="panel center" v-if="!state.connected && !wasEverConnected">
                         <h2>尚未連線</h2>
                         <p class="hint-text">請前往「連線設定」頁面建立連線</p>
-                        <button class="btn" style="margin-top:16px" @click="navigate('connection')">前往連線設定</button>
+                        <div class="action-row action-row-center" style="margin-top:16px">
+                            <button class="btn" @click="navigate('connection')">前往連線設定</button>
+                            <button class="btn btn-ghost" @click="goToRescue">
+                                <ui-icon name="rescue" /> 全新的控制模組
+                            </button>
+                        </div>
+                        <p class="hint-text" style="margin-top:10px">
+                            全新模組或模組還沒有 IP 位址時，連線設定頁找不到它，請走「全新的控制模組」。
+                        </p>
                     </section>
 
                 </template>
@@ -1419,6 +1429,27 @@
                             <strong>等完仍然沒有</strong>，再<strong>重新插拔模組網路線兩端</strong>
                             強制它立刻重送，然後再按一次。
                         </p>
+
+                        <!-- 監聽 DHCP 廣播一定要指定網卡，不能用「全部網卡」。
+                             這個面板是收合的、又在頁面最底部，叫使用者回頭找「上方」那個
+                             下拉選單並不可靠——尤其從連線頁直接跳過來的人根本沒看過它。
+                             綁同一個 ipIfaceSel，兩處選擇互相同步。 -->
+                        <div class="conn-form-block">
+                            <label class="field-label">設備所在的網卡（必選）</label>
+                            <div class="conn-form">
+                                <select v-model="ipIfaceSel">
+                                    <option value="">請選擇網卡…</option>
+                                    <option v-for="itf in ipIfaces" :key="itf.ip" :value="itf.ip">
+                                        {{ itf.ip }} — {{ itf.description }}
+                                    </option>
+                                </select>
+                                <button class="btn btn-sm btn-ghost" @click="fetchIfaces" title="重新列舉網卡">↻</button>
+                            </div>
+                            <p class="hint-text">
+                                監聽廣播必須指定單一網卡，不能用「全部網卡」。不確定是哪一張的話，
+                                選 IP 與設備同網段、或設備網路線實際接的那一張。
+                            </p>
+                        </div>
 
                         <div class="action-row">
                             <button class="btn" @click="detectMac" :disabled="macBusy">

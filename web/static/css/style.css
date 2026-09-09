@@ -1143,6 +1143,48 @@ code {
     color: var(--err);
 }
 
+/* 作業進行中的全域橫幅（改 IP／DHCP 救援）。
+   用 --warn 而非 --err：這不是失敗，是「還在跑、請別關頁面」。
+   會呼吸的圓點是重點——靜止的文字才是使用者眼中的當機。 */
+.busy-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    /* 對齊 .panel 的置中寬度，否則橫幅會比下方面板寬、左右對不齊 */
+    max-width: 1180px;
+    margin: 0 auto 14px;
+    border: 1px solid var(--warn);
+    border-left-width: 4px;
+    border-radius: 6px;
+    background: var(--bg-panel);
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.busy-text {
+    flex: 1;
+}
+
+.busy-dot {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--warn);
+    animation: busy-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes busy-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.25; }
+}
+
+/* 動態效果一律尊重系統的「減少動態」設定（與 .led-blinking-* 同處理） */
+@media (prefers-reduced-motion: reduce) {
+    .busy-dot { animation: none; }
+}
+
 /* 中性提示：例如「請先輸入新的額定電流」。
    刻意不用 --err——紅色在本專案是失敗訊號（設定失敗／無法連線／後端 detail），
    花在「你還沒填」會稀釋它的意義；工控介面裡真正的紅字代表對現場斷路器的

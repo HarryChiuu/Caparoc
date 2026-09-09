@@ -553,6 +553,39 @@ const app = createApp({
         const ipApplyFeedback = ref({ ok: false, msg: '' });
         const ipConfirmOpen = ref(false);
 
+        // ── 等待中的倒數提示 ──────────────────────────────
+        // 改 IP / 救援期間設備正在重開網路，後端一路阻塞到跑完才回應，
+        // 中途沒有任何東西能推到前端。訊息若設一次就不動，長達 30~190 秒
+        // 的靜止畫面會被當成當機——所以在前端自己數，證明「還活著」。
+        //
+        // ⚠️ 這個數字是**預估上限**，不是後端真實進度：設備提早好了，
+        //    fetch 一回來就 stop() 換成結果訊息，不會等它數完。
+        //    數到 0 也不能停在「0 秒」繼續凍住，改推「仍在等待」。
+        let _waitTimer = null;
+
+        // render(remain, overdue)：overdue 為 true 時代表已超過預估時間，
+        // 呼叫端應改顯示不帶秒數的等待訊息（絕不能停在「0 秒」）。
+        function startWaitCountdown(seconds, render) {
+            stopWaitCountdown();
+            let remain = seconds;
+            render(remain, false);
+            _waitTimer = setInterval(() => {
+                remain -= 1;
+                if (remain > 0) {
+                    render(remain, false);
+                } else {
+                    // 超過預估時間仍未回應：不顯示 0，改成不帶數字的等待訊息。
+                    // 這裡不 clearInterval——保持每秒重寫，讓畫面持續有動靜。
+                    render(0, true);
+                }
+            }, 1000);
+        }
+
+        function stopWaitCountdown() {
+            clearInterval(_waitTimer);
+            _waitTimer = null;
+        }
+
         // ── 主機名稱（CIP 0xF5 Attr 6，寫在設備上）──────────────
         // 與通道／設備自訂標籤完全不同：那些只存在本機 config.json，
         // 這個是寫進設備硬體的，換一台電腦連線也看得到。
@@ -758,7 +791,16 @@ const app = createApp({
                 return;
             }
             rescueBusy.value = true;
-            rescueFeedback.value = { ok: true, msg: '等待設備送出 DHCP 請求…最長 2 分鐘（可重插設備網路線強制重試）' };
+            // 後端最長 190s：serve_dhcp 120 + 等上線 40 + 固化後重連 30。
+            // 只倒數第一階段（120s，通常最久也最可能讓人以為當機），
+            // 數完之後轉為不帶數字的等待訊息，涵蓋後面幾個階段。
+            startWaitCountdown(120,
+                (n, overdue) => rescueFeedback.value = {
+                    ok: true,
+                    msg: overdue
+                        ? '⏳ 仍在進行中：指派 IP／等待設備上線／固化為靜態，請稍候…（最長再 70 秒）'
+                        : '⏳ 等待設備送出 DHCP 請求…（約 ' + n + ' 秒，可重插設備網路線強制重試）',
+                });
             try {
                 const r = await fetch('/api/ipconfig/assign', {
                     method: 'POST',
@@ -788,6 +830,7 @@ const app = createApp({
             } catch (e) {
                 rescueFeedback.value = { ok: false, msg: '無法連線至伺服器' };
             } finally {
+                stopWaitCountdown();   // 先停倒數，否則它會蓋掉上面的結果訊息
                 rescueBusy.value = false;
             }
         }
@@ -858,10 +901,18 @@ const app = createApp({
             if (ipApplyBusy.value) return;
             ipApplyBusy.value = true;
             const isStatic = ipMode.value === 'static';
-            ipApplyFeedback.value = {
-                ok: true,
-                msg: isStatic ? '寫入中…設備將重啟網路，請稍候（最長 30 秒）' : '切換中…',
-            };
+            if (isStatic) {
+                // 後端 wait_for_device 逾時 30s（web/app.py），這裡跟著同一個數字
+                startWaitCountdown(30,
+                    (n, overdue) => ipApplyFeedback.value = {
+                        ok: true,
+                        msg: overdue
+                            ? '⏳ 設備仍未回應，持續等待中…（可能重啟較慢，請勿關閉本頁）'
+                            : '⏳ 寫入中…設備正在重啟網路，請稍候（約 ' + n + ' 秒）',
+                    });
+            } else {
+                ipApplyFeedback.value = { ok: true, msg: '切換中…' };
+            }
             try {
                 const url = isStatic ? '/api/ipconfig/static' : '/api/ipconfig/dhcp';
                 const opts = isStatic
@@ -895,6 +946,7 @@ const app = createApp({
             } catch (e) {
                 ipApplyFeedback.value = { ok: false, msg: '無法連線至伺服器' };
             } finally {
+                stopWaitCountdown();   // 先停倒數，否則它會蓋掉上面的結果訊息
                 ipApplyBusy.value = false;
             }
         }
@@ -1673,6 +1725,7 @@ const app = createApp({
             clearTimeout(wsRetryTimer);
             if (ws) ws.close();
             clearInterval(_logTimer);
+            stopWaitCountdown();
             document.removeEventListener('click', _closeIpPicker);
             _destroyCharts();
         });

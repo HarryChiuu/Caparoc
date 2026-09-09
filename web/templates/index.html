@@ -190,8 +190,13 @@
                         <p class="hint-text">請前往「連線設定」頁面建立連線</p>
                         <div class="action-row action-row-center" style="margin-top:16px">
                             <button class="btn" @click="navigate('connection')">前往連線設定</button>
+                            <!-- ⚠️ ui-icon 必須寫成 <ui-icon ...></ui-icon>。
+                                 這裡是 in-DOM 樣板（vue.global.prod.js 在瀏覽器編譯），
+                                 HTML 解析器不認自訂元素的自閉合語法：寫成 <ui-icon />
+                                 後面的文字會被當成它的子節點，而 ui-icon 的樣板沒有
+                                 <slot>，於是標籤文字被整段丟掉，只剩圖示。 -->
                             <button class="btn btn-ghost" @click="goToRescue">
-                                <ui-icon name="rescue" /> 全新的控制模組
+                                <ui-icon name="rescue"></ui-icon> 全新的控制模組
                             </button>
                         </div>
                         <p class="hint-text" style="margin-top:10px">

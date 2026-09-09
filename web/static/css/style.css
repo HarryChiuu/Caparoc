@@ -473,6 +473,49 @@ code {
     text-align: center;
 }
 
+/* 未連線時的兩條出路：每個按鈕配自己的說明，各佔一列（上下堆疊）。
+   之前是「一排按鈕」加「一段獨立說明」，說明看起來不知道在講哪顆按鈕；
+   並排兩欄又太窄，說明每句都被折成兩行。改成整列後說明有足夠寬度維持單行。
+   列內按鈕與說明也不並排——擠在同一條水平線上一樣顯得壅擠。 */
+.choice-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 18px;
+    /* 面板很寬時不要讓整列拉成一條橫線 */
+    max-width: 620px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* 一列一個選項：按鈕在上（置中），說明換下一行。
+   按鈕與說明並排過擠——說明緊貼按鈕右側，兩者搶同一條水平線。 */
+.choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-raised);
+}
+
+/* 給最短的按鈕一個下限寬度，兩列的按鈕看起來才是同一組（不會一大一小） */
+.choice > .btn {
+    flex: 0 0 auto;
+    min-width: 160px;
+    white-space: nowrap;
+}
+
+.choice-desc {
+    margin: 0;
+    color: var(--text-dim);
+    font-size: 0.84rem;
+    line-height: 1.7;
+}
+
 /* ── 系統狀態 ───────────────────────────── */
 .sys-grid {
     display: flex;

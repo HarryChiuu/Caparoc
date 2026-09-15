@@ -430,6 +430,36 @@ const app = createApp({
             window.open(`/?ip=${encodeURIComponent(target)}`, '_blank', 'noopener');
         }
 
+        // 直接輸入 IP 開新分頁。
+        //
+        // 為什麼需要它：otherRecentIps 只列出「連過的」設備，而第一次要開第二台時
+        // 那台**還沒連過**，清單必然是空的——使用者看到「最近連線清單中沒有其他
+        // 設備」就會以為功能不存在。實際上多設備的機制是網址的 ?ip=，跟清單無關；
+        // 清單只是捷徑。這個輸入框把那條路徑直接攤在介面上。
+        const newDeviceIp = ref('');
+        const newDeviceError = ref('');
+
+        function openNewDeviceTab() {
+            const target = newDeviceIp.value.trim();
+            if (!target) {
+                newDeviceError.value = '請輸入設備 IP';
+                return;
+            }
+            if (!_isValidIpStr(target)) {
+                newDeviceError.value = `「${target}」不是合法的 IP 位址`;
+                return;
+            }
+            // 開自己沒有意義：新分頁的內容會跟現在這個一模一樣。
+            const self = deviceIp || state.device_ip;
+            if (target === self) {
+                newDeviceError.value = '本分頁看的就是這一台，請輸入另一台的 IP';
+                return;
+            }
+            newDeviceError.value = '';
+            openDeviceTab(target);
+            newDeviceIp.value = '';
+        }
+
         async function doDisconnect() {
             await apiFetch('/api/disconnect', { method: 'POST' });
         }
@@ -1939,6 +1969,7 @@ const app = createApp({
             doConnect, doDisconnect, toggleCh, channelToggling, channelToggleError,
             recentIps, ipPickerOpen, pickRecent, forgetRecent, relTime,
             deviceIp, MAX_DEVICES, otherRecentIps, openDeviceTab,
+            newDeviceIp, newDeviceError, openNewDeviceTab,
             networkInfo, deviceInfo, deviceInfoRefreshing, networkInfoRefreshing,
             refreshDeviceInfo, refreshNetworkInfo,
             webifInfo, webifInfoRefreshing, webifUnavailable, webifHasFaults, refreshWebifInfo,

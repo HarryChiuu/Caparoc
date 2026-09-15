@@ -153,8 +153,17 @@ style.css／app.js——症狀是「新功能沒出現」，而且沒有錯誤�
     # 把 build 輸出留下來，稍後檢查有無 "Library not found"。
     # 這是 DLL 缺漏唯一的訊號，而它只是幾行 WARNING，滾動時極容易滑過去。
     $logPath = Join-Path $env:TEMP "caparoc-build-$(Get-Date -Format yyyyMMdd-HHmmss).log"
-    python -m PyInstaller $Spec --noconfirm 2>&1 | Tee-Object -FilePath $logPath
-    if ($LASTEXITCODE -ne 0) { Fail "PyInstaller 失敗，完整輸出：$logPath" }
+
+    # ⚠️ 不可寫成 `python ... 2>&1 | Tee-Object`。
+    # Windows PowerShell 5.1 在 pipeline 裡重導向原生程式的 stderr 時，會把每一行
+    # 包成 ErrorRecord（NativeCommandError）。PyInstaller 的進度訊息全部走 stderr，
+    # 於是即使 build 成功也會噴滿紅字、$? 變成 $false，整支腳本被 $ErrorActionPreference
+    # = 'Stop' 中斷——**build 其實是好的，腳本卻報失敗**。
+    # 改用 cmd 層級的重導向：輸出直接進檔案，PowerShell 不碰 stderr 串流。
+    cmd /c "python -m PyInstaller `"$Spec`" --noconfirm > `"$logPath`" 2>&1"
+    $buildExit = $LASTEXITCODE
+    Get-Content $logPath -Tail 15
+    if ($buildExit -ne 0) { Fail "PyInstaller 失敗（exit $buildExit），完整輸出：$logPath" }
 
     $missing = Select-String -Path $logPath -Pattern 'Library not found' -SimpleMatch
     if ($missing) {

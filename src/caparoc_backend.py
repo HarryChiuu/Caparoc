@@ -100,6 +100,10 @@ class CaparocBackend:
         self.heartbeat_running = False
         self.heartbeat_interval = 300.0  # 預設 300 秒發送一次心跳
         self.last_activity_time = time.time()  # 記錄最後活動時間
+        # 心跳停止訊號。用 Event 而非單純的旗標，是為了讓輪詢等待可被「立刻叫醒」：
+        # time.sleep(5) 期間旗標改了也沒用，_stop_heartbeat 的 join 會逾時，
+        # 執行緒帶著已失效的連線再跑一圈（見 _heartbeat_worker）。
+        self._hb_stop = threading.Event()
         self.logger = get_logger()
 
         # 長駐連線管理（3.6.1 — 供 Web 服務使用）
@@ -197,7 +201,11 @@ class CaparocBackend:
             print(f"❌ CIP 連線異常: {e}")
             return False
 
-    def _heartbeat_worker(self, driver):
+    # 心跳輪詢間隔（秒）。不是心跳送出的頻率——送不送由 heartbeat_interval
+    # 與閒置時間決定，這只是「多久檢查一次該不該送」的取樣週期。
+    _HB_POLL_SEC = 5.0
+
+    def _heartbeat_worker(self):
         """
         心跳執行緒：定期發送請求保持連線活躍
 
@@ -205,17 +213,25 @@ class CaparocBackend:
         - 只在閒置時發送（如果有其他操作則跳過）
         - 使用輕量級的讀取請求
         - 靜默執行，不干擾用戶操作
+
+        ⚠️ **不接受 driver 參數，一律讀 `self.driver`。**
+        早期版本把 driver 當參數捕捉，於是 `disconnect()` → `_cleanup_driver()`
+        把 `self._cip_driver` 設成 None 之後，這條執行緒仍握著**舊的** driver 物件，
+        繼續對一個已經關閉的 socket 送訊息。錯誤被外層的 `except Exception` 整個
+        吃掉（見下），畫面與 log 都看不出任何異狀。
+        改讀 `self.driver` 後，斷線時它會是 None，迴圈自然略過。
         """
         while self.heartbeat_running:
             try:
                 idle_time = time.time() - self.last_activity_time
+                drv = self.driver          # 每圈重讀：斷線後為 None
 
-                if idle_time >= self.heartbeat_interval:
+                if drv is not None and idle_time >= self.heartbeat_interval:
                     try:
                         # 與 _read_current_status / set_channel 等所有 CIP 呼叫共用
                         # 同一把鎖，避免與其他執行緒並發送出 generic_message
                         with self._cip_lock:
-                            driver.generic_message(
+                            drv.generic_message(
                                 service=0x0E,
                                 class_code=0x04,
                                 instance=self.input_instance,
@@ -238,19 +254,33 @@ class CaparocBackend:
                             )
                             self._hb_fail_logged = True
 
-                time.sleep(5.0)
+            except Exception as e:
+                # 外層攔的是「不該發生」的例外（上面那層已處理 CIP 失敗）。
+                # 原本是裸的 `except Exception: sleep(5)`，任何程式錯誤都會
+                # 每 5 秒無聲重演一次，永遠查不到。至少留一筆 debug。
+                self.logger.debug(f"心跳迴圈例外 ({self.device_ip}): {type(e).__name__}: {e}",
+                                  extra={'log_module': 'CONN', 'ip': self.device_ip})
 
-            except Exception:
-                time.sleep(5.0)
+            # ⚠️ 用 Event.wait 而非 time.sleep：
+            # `_stop_heartbeat()` 只等 1 秒，而 sleep(5) 期間旗標改了也叫不醒它，
+            # join 因此**幾乎必然逾時**，執行緒帶著舊 driver 繼續跑完那一圈。
+            # wait 會被 set() 立刻打斷，停止是即時的。
+            if self._hb_stop.wait(self._HB_POLL_SEC):
+                break
 
-    def _start_heartbeat(self, driver):
-        """啟動心跳機制"""
+    def _start_heartbeat(self, driver=None):
+        """
+        啟動心跳機制。
+
+        driver 參數保留只為相容既有呼叫端，**不再被使用**——執行緒一律讀
+        `self.driver`（理由見 `_heartbeat_worker`）。
+        """
         if not self.heartbeat_running:
             self.heartbeat_running = True
+            self._hb_stop.clear()
             self.last_activity_time = time.time()
             self.heartbeat_thread = threading.Thread(
                 target=self._heartbeat_worker,
-                args=(driver,),
                 daemon=True
             )
             self.heartbeat_thread.start()
@@ -259,8 +289,15 @@ class CaparocBackend:
         """停止心跳機制"""
         if self.heartbeat_running:
             self.heartbeat_running = False
+            self._hb_stop.set()          # 立刻叫醒 wait 中的執行緒
             if self.heartbeat_thread:
-                self.heartbeat_thread.join(timeout=1)
+                self.heartbeat_thread.join(timeout=2)
+                if self.heartbeat_thread.is_alive():
+                    # 幾乎不該發生（wait 會被 set 立刻打斷）；真的卡住表示它正卡在
+                    # generic_message 的 socket 上，留一筆才查得到。
+                    self.logger.warning(
+                        f"心跳執行緒未能在 2 秒內結束 ({self.device_ip})，可能卡在 CIP 通訊",
+                        extra={'log_module': 'CONN', 'ip': self.device_ip})
 
     def _update_activity(self):
         """更新最後活動時間（在每次用戶操作時調用）"""
@@ -371,13 +408,23 @@ class CaparocBackend:
         self.channels_initialized = False
 
     def _cleanup_driver(self):
-        """清理 CIPDriver 資源（內部方法，disconnect / 連線失敗時呼叫）"""
+        """
+        清理 CIPDriver 資源（內部方法，disconnect / 連線失敗時呼叫）。
+
+        關閉失敗**不往上拋**：呼叫端的目的就是「把這個連線丟掉」，丟不乾淨
+        也一樣要把參考清成 None，否則會留下一個誰也用不了的 driver。
+        但一定要留一筆 debug——關閉失敗常常是 socket 已經處於異常狀態的第一個徵兆，
+        原本的 `except Exception: pass` 把這個線索完全抹掉了。
+        """
         self._connected = False
         if self._cip_driver is not None:
             try:
                 self._cip_driver.__exit__(None, None, None)
-            except Exception:
-                pass
+            except Exception as e:
+                self.logger.debug(
+                    f"關閉 CIPDriver 時發生例外（已忽略，連線照常釋放）"
+                    f"({self.device_ip}): {type(e).__name__}: {e}",
+                    extra={'log_module': 'CONN', 'ip': self.device_ip})
             self._cip_driver = None
         self.driver = None
 
@@ -534,16 +581,13 @@ class CaparocBackend:
         防止首次連線時誤關已在運行的通道。
         同步所有模組，不僅模組 1。
         """
+        # 走 _cip_get 而非直接 generic_message：後者不持有 _cip_lock。
+        # 本方法目前只在 connect() 內、心跳尚未啟動時被呼叫，所以「碰巧」沒事——
+        # 那是靠時序而不是靠設計，之後任何人在別處呼叫它就會與心跳或 WebSocket
+        # 讀取並發，破壞 pycomm3 的 TCP 串流。
         try:
-            response = self.driver.generic_message(
-                service=0x0E,
-                class_code=0x04,
-                instance=self.input_instance,
-                attribute=3,
-                connected=False
-            )
-            if response and hasattr(response, 'value') and len(response.value) >= 6:
-                data = response.value
+            data = self._cip_get(0x04, self.input_instance, 3, connected=False)
+            if data is not None and len(data) >= 6:
                 self.current_output_data = bytearray(18)
                 module_count = data[1] if len(data) > 1 else self.module_count
                 for mod in range(1, max(module_count, self.module_count) + 1):
@@ -554,8 +598,20 @@ class CaparocBackend:
                             byte_value |= (1 << (ch - 1))
                     if mod < len(self.current_output_data):
                         self.current_output_data[mod] = byte_value
-        except Exception:
-            pass  # 同步失敗不影響後續操作，使用預設空白狀態
+            else:
+                # ⚠️ 不可靜默。同步失敗會讓 output buffer 停在全零，而
+                # set_channel() 是「讀 buffer → 改一個 bit → 整個 byte 寫回」，
+                # 於是使用者開某一個通道時，會把同模組**其他正在運行的通道一起關掉**
+                # ——正是本方法存在的目的，卻沒有任何痕跡可查。
+                self.logger.warning(
+                    f"通道狀態同步失敗（讀取 Input Assembly 無回應），"
+                    f"output buffer 維持全零；首次操作通道可能影響同模組其他通道",
+                    extra={'log_module': 'CONN'})
+        except Exception as e:
+            self.logger.warning(
+                f"通道狀態同步例外：{type(e).__name__}: {e}；"
+                f"output buffer 維持全零，首次操作通道可能影響同模組其他通道",
+                extra={'log_module': 'CONN'})
 
     def get_device_info(self) -> dict:
         """
@@ -665,6 +721,13 @@ class CaparocBackend:
         安全更新 Config Assembly 的通用方法
         遵循: Read -> Modify -> Write 流程
 
+        ⚠️ 目前全 repo 無呼叫端（保留為通用工具，見 docs/TODO.md 的技術債清單）。
+        即便如此仍持有 `_cip_lock`：整段 Read-Modify-Write **必須在同一次持鎖內
+        完成才具原子性**——中途若被其他執行緒插入一次寫入，這裡就會拿著過期的
+        快照把對方的修改整份蓋回去（寫回去的是**完整** Config Assembly，不是單一 byte）。
+        同理不可改用 `_cip_get`／`_cip_set`：那兩支各自獨立上鎖，中間有空隙。
+        寫法與 `_write_nominal_current()` 的 Config Assembly 回退路徑一致。
+
         Args:
             driver: CIPDriver 實例
             byte_offset: 要修改的 Byte 位置
@@ -685,72 +748,74 @@ class CaparocBackend:
                 print(f"   Class: 0x{class_id:02X}, Instance: 0x{instance_id:02X}, Attribute: {attribute_id}")
                 print(f"   Offset: {byte_offset}, 新值: {new_value}, 型態: {data_type}")
 
-            # STEP 1: READ
-            if debug:
-                print(f"\n   [步驟1] 讀取完整 Config Assembly...")
+            # 讀→改→寫全程持同一把鎖（理由見 docstring）。
+            with self._cip_lock:
+                # STEP 1: READ
+                if debug:
+                    print(f"\n   [步驟1] 讀取完整 Config Assembly...")
 
-            response = driver.generic_message(
-                service=0x0E,
-                class_code=class_id,
-                instance=instance_id,
-                attribute=attribute_id,
-                connected=True
-            )
+                response = driver.generic_message(
+                    service=0x0E,
+                    class_code=class_id,
+                    instance=instance_id,
+                    attribute=attribute_id,
+                    connected=True
+                )
 
-            if not response or (hasattr(response, 'error') and response.error):
-                error_msg = response.error if hasattr(response, 'error') else '未知錯誤'
-                print(f"   ❌ 讀取失敗: {error_msg}")
-                return False
+                if not response or (hasattr(response, 'error') and response.error):
+                    error_msg = response.error if hasattr(response, 'error') else '未知錯誤'
+                    print(f"   ❌ 讀取失敗: {error_msg}")
+                    return False
 
-            current_data = bytearray(response.value)
-            if debug:
-                print(f"   ✅ 讀取成功，Config 長度: {len(current_data)} bytes")
+                current_data = bytearray(response.value)
+                if debug:
+                    print(f"   ✅ 讀取成功，Config 長度: {len(current_data)} bytes")
 
-            # STEP 2: MODIFY
-            if debug:
-                print(f"\n   [步驟2] 修改 Byte {byte_offset}...")
+                # STEP 2: MODIFY
+                if debug:
+                    print(f"\n   [步驟2] 修改 Byte {byte_offset}...")
 
-            if byte_offset >= len(current_data):
-                print(f"   ❌ 錯誤: Byte Offset {byte_offset} 超出範圍 (總長度 {len(current_data)})")
-                return False
+                if byte_offset >= len(current_data):
+                    print(f"   ❌ 錯誤: Byte Offset {byte_offset} 超出範圍 (總長度 {len(current_data)})")
+                    return False
 
-            if data_type == 'USINT':
-                old_value = current_data[byte_offset]
-                struct.pack_into('<B', current_data, byte_offset, new_value)
-            elif data_type == 'INT':
-                old_value = struct.unpack_from('<H', current_data, byte_offset)[0]
-                struct.pack_into('<H', current_data, byte_offset, new_value)
-            elif data_type in ['DINT', 'UDINT']:
-                old_value = struct.unpack_from('<I', current_data, byte_offset)[0]
-                struct.pack_into('<I', current_data, byte_offset, new_value)
-            else:
-                print(f"   ❌ 不支援的資料型態: {data_type}")
-                return False
+                if data_type == 'USINT':
+                    old_value = current_data[byte_offset]
+                    struct.pack_into('<B', current_data, byte_offset, new_value)
+                elif data_type == 'INT':
+                    old_value = struct.unpack_from('<H', current_data, byte_offset)[0]
+                    struct.pack_into('<H', current_data, byte_offset, new_value)
+                elif data_type in ['DINT', 'UDINT']:
+                    old_value = struct.unpack_from('<I', current_data, byte_offset)[0]
+                    struct.pack_into('<I', current_data, byte_offset, new_value)
+                else:
+                    print(f"   ❌ 不支援的資料型態: {data_type}")
+                    return False
 
-            if debug:
-                print(f"   舊值: {old_value} -> 新值: {new_value}")
+                if debug:
+                    print(f"   舊值: {old_value} -> 新值: {new_value}")
 
-            # STEP 3: WRITE
-            if debug:
-                print(f"\n   [步驟3] 寫回完整 Config Assembly...")
+                # STEP 3: WRITE
+                if debug:
+                    print(f"\n   [步驟3] 寫回完整 Config Assembly...")
 
-            write_response = driver.generic_message(
-                service=0x10,
-                class_code=class_id,
-                instance=instance_id,
-                attribute=attribute_id,
-                request_data=bytes(current_data),
-                connected=True
-            )
+                write_response = driver.generic_message(
+                    service=0x10,
+                    class_code=class_id,
+                    instance=instance_id,
+                    attribute=attribute_id,
+                    request_data=bytes(current_data),
+                    connected=True
+                )
 
-            if hasattr(write_response, 'error') and write_response.error:
-                print(f"   ❌ 寫入失敗: {write_response.error}")
-                return False
+                if hasattr(write_response, 'error') and write_response.error:
+                    print(f"   ❌ 寫入失敗: {write_response.error}")
+                    return False
 
-            if debug:
-                print(f"   ✅ 寫入成功！")
+                if debug:
+                    print(f"   ✅ 寫入成功！")
 
-            return True
+                return True
 
         except Exception as e:
             print(f"   ❌ 發生異常: {e}")
@@ -1298,19 +1363,17 @@ class CaparocBackend:
         while time.time() - start_time < max_wait:
             elapsed = time.time() - start_time
             try:
-                response = driver.generic_message(
-                    service=0x0E,
-                    class_code=0x04,
-                    instance=self.input_instance,
-                    attribute=3,
-                    connected=True
-                )
+                # 走 _cip_get（內建 _cip_lock）。每次輪詢各自獨立，
+                # 不像 Read-Modify-Write 需要跨呼叫持鎖，逐次上鎖即可；
+                # 反而必須逐次釋放，否則整段最長 10 秒都卡住其他執行緒。
+                data = self._cip_get(0x04, self.input_instance, 3,
+                                     connected=True, driver=driver)
 
-                if not response or not hasattr(response, 'value') or len(response.value) == 0:
+                if not data:
                     time.sleep(0.05)
                     continue
 
-                byte0 = response.value[0]
+                byte0 = data[0]
                 bit7 = (byte0 >> 7) & 0x01
 
                 if bit7 == 1:

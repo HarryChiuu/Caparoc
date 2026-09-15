@@ -1205,6 +1205,29 @@ code {
     line-height: 1.5;
 }
 
+/* 與控制程式失去連線。沿用 .busy-banner 的版位與尺寸（同一個容器、同樣對齊
+   .panel 的 1180px），只換成錯誤色——這是比「作業進行中」更嚴重的狀態：
+   畫面上的所有數值都已經不再更新。 */
+.offline-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    max-width: 1180px;
+    margin: 0 auto 14px;
+    border: 1px solid var(--err);
+    border-left-width: 4px;
+    border-radius: 6px;
+    background: var(--bg-panel);
+    color: var(--err);
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.offline-banner .ui-icon {
+    flex: none;
+}
+
 .busy-text {
     flex: 1;
 }
@@ -1415,6 +1438,59 @@ code {
 .ip-picker-del:hover {
     background: var(--danger-bg);
     color: #fff;
+}
+
+/* 多設備：在新分頁開另一台。每個分頁釘一台設備（網址帶 ?ip=）。 */
+.multi-dev-block {
+    max-width: 640px;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-soft);
+}
+
+.multi-dev-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+/* 每一台一顆按鈕：IP 是主要識別，名稱次要。用 flex 而非表格——
+   數量最多兩三個，表格的欄位對齊在這裡只會顯得笨重。 */
+.multi-dev-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+}
+
+.multi-dev-ip {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.multi-dev-meta {
+    color: var(--text-dim);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 頂端的「本分頁看哪一台」標示。多開之後每個分頁長得一樣，
+   沒有這個標記會分不出手上這個視窗是哪一台——尤其在第二螢幕上。 */
+.device-pin {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: 999px;
+    background: var(--panel-bg);
+    color: var(--text-dim);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 /* 連線設定頁內的掃描捷徑：與「IP 設定」頁共用同一份掃描狀態，

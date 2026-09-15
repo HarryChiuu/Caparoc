@@ -9,10 +9,11 @@
     },
 
     "web": {
-        "_comment": "⚠️ port 僅在以 `python web/app.py` 啟動時生效；用 `uvicorn web.app:app` 啟動時本設定會被完全忽略（請改用 uvicorn 的 --port）。覆寫優先序：--port N > 環境變數 CAPAROC_PORT > 本設定。8001 是為了避開 NVIDIA Overlay 間歇佔用的 8000。ws_push_interval / ws_idle_shutdown 兩種啟動方式皆生效。",
+        "_comment": "⚠️ port 僅在以 `python web/app.py` 啟動時生效；用 `uvicorn web.app:app` 啟動時本設定會被完全忽略（請改用 uvicorn 的 --port）。覆寫優先序：--port N > 環境變數 CAPAROC_PORT > 本設定。8001 是為了避開 NVIDIA Overlay 間歇佔用的 8000。ws_push_interval / ws_idle_shutdown / max_devices 兩種啟動方式皆生效。max_devices 為同時可連線的設備數上限（一個 port、多個瀏覽器分頁，每個分頁以網址的 ?ip= 釘一台）；調高會等比增加背景執行緒與 CIP 讀取量。",
         "port": 8001,
         "ws_push_interval": 1.0,
-        "ws_idle_shutdown": 10.0
+        "ws_idle_shutdown": 10.0,
+        "max_devices": 3
     },
 
     "logging": {

@@ -29,6 +29,12 @@
             <div class="topbar-left">
                 <button class="sidebar-toggle" @click="toggleSidebar" title="展開/收合選單">☰</button>
                 <span class="brand">CAPAROC 電子設備斷路器系統 控制工具</span>
+                <!-- 多開之後每個分頁長得一模一樣，沒有這個標記會分不出手上這個
+                     視窗是哪一台設備——尤其拖到第二螢幕並排的時候。
+                     只有釘住（網址帶 ?ip=）的分頁才顯示，單設備用法下不出現。 -->
+                <span class="device-pin" v-if="deviceIp" :title="'本分頁固定顯示 ' + deviceIp">
+                    <ui-icon name="plug"></ui-icon>{{ deviceIp }}
+                </span>
             </div>
             <div class="topbar-right">
                 <!-- DEMO 模式標記 + 一鍵離開。放在 topbar 最前面而非設定頁裡：
@@ -98,6 +104,20 @@
                      但回饋訊息只長在 IP 設定頁裡——切走再回來會看到「按鈕 disabled
                      卻沒有任何說明」的畫面，比不做提示更像當機。橫幅放在 <main>
                      最上方，任何頁面都看得到作業還在跑。 -->
+                <!-- 與控制程式本身失去連線。
+                     這與「設備斷線」是兩回事：設備斷線時程式還在跑，畫面會顯示
+                     ⚠ 資料已停止更新；控制程式本身掛掉（或被關掉、電腦休眠）時，
+                     過去畫面只是靜止在最後一筆數值，沒有任何提示——兩種情況長得
+                     一模一樣，使用者無從判斷該去看設備還是去重開程式。 -->
+                <div class="offline-banner" v-if="!wsAlive">
+                    <ui-icon name="warn"></ui-icon>
+                    <span class="busy-text">
+                        與控制程式失去連線，畫面已停止更新。正在自動重試…
+                        若程式已關閉，請重新啟動後重新整理本頁。
+                    </span>
+                    <button class="btn btn-sm btn-ghost" @click="location.reload()">重新整理</button>
+                </div>
+
                 <div class="busy-banner" v-if="ipApplyBusy || rescueBusy">
                     <span class="busy-dot"></span>
                     <span class="busy-text">{{ (ipApplyBusy ? ipApplyFeedback.msg : rescueFeedback.msg)
@@ -1093,6 +1113,30 @@
                             <p class="err-msg" v-if="state.error">{{ state.error }}</p>
                             <p class="conn-status-text" v-if="state.connected">
                                 ✅ 已連線至 {{ state.device_ip }}，{{ state.module_count }} 個模組
+                            </p>
+                        </div>
+
+                        <!-- 多設備：在新分頁開另一台。
+                             一個伺服器、一個 port，每個分頁釘一台設備（網址帶 ?ip=），
+                             分頁之間互不影響——可拖到第二螢幕並排看，或各自重整。 -->
+                        <div class="multi-dev-block">
+                            <label class="field-label">同時監看其他設備</label>
+                            <p class="hint-text">
+                                在新的瀏覽器分頁開啟另一台設備，最多同時連線 {{ MAX_DEVICES }} 台。
+                                每個分頁各看一台，可並排比對或拖到第二螢幕。
+                            </p>
+                            <div class="multi-dev-list" v-if="otherRecentIps.length">
+                                <button v-for="d in otherRecentIps" :key="d.ip"
+                                    class="btn btn-ghost multi-dev-item"
+                                    @click="openDeviceTab(d.ip)"
+                                    :title="'在新分頁開啟 ' + d.ip">
+                                    <ui-icon name="external"></ui-icon>
+                                    <span class="multi-dev-ip">{{ d.ip }}</span>
+                                    <span class="multi-dev-meta">{{ d.name || '—' }}</span>
+                                </button>
+                            </div>
+                            <p class="hint-text" v-else>
+                                最近連線清單中沒有其他設備。先連上一台，之後就能從這裡一鍵開新分頁。
                             </p>
                         </div>
 

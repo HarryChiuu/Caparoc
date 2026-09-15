@@ -101,8 +101,19 @@ logging.addLevelName(_SYSTEM_LEVEL, "SYSTEM")
 _LOG_BUFFER: deque = deque(maxlen=500)
 _log_serial = 0
 
-# 歷史資料緩衝（30 分鐘 × 1 次/秒 = 1800 筆）
-_history_buffer: deque = deque(maxlen=1800)
+# 歷史資料緩衝（30 分鐘 × 1 次/秒 = 1800 筆），每台設備一份。
+# 緩衝項目只有時間戳與數值、不帶設備身分，共用一個 deque 會讓多台設備的電流
+# 混在同一條曲線上而且看不出分界，所以按 IP 分開存。
+_history_buffers: dict[str, deque] = {}
+
+
+def _history_for(ip: str) -> deque:
+    """取得（必要時建立）某台設備的歷史緩衝。"""
+    buf = _history_buffers.get(ip)
+    if buf is None:
+        buf = deque(maxlen=1800)
+        _history_buffers[ip] = buf
+    return buf
 
 # 解析 .log 檔行格式：2026-05-18 14:30:00 [INFO] [SYS] 訊息
 _LOG_LINE_RE = _re.compile(
@@ -180,7 +191,83 @@ _WEB_CFG = app_config.section("web")
 _WS_PUSH_INTERVAL = float(_WEB_CFG.get("ws_push_interval", 1.0))
 _NOMINAL_MIN, _NOMINAL_MAX = app_config.nominal_range()
 
-backend = CaparocBackend(_default_ip)
+# ==================== 多設備登錄簿 ====================
+# 一個 port、多個分頁，每個分頁看一台設備（最多 _MAX_DEVICES 台）。
+#
+# 為什麼可以這樣做：CaparocBackend 的狀態（device_ip、_cip_driver、_cip_lock）
+# 全是 instance 屬性，沒有任何 class-level 或 module-level 的共用物件，因此多開
+# 幾個實例彼此不會互相干擾——每台設備各自持有自己的 CIP session 與鎖。
+#
+# 上限存在的理由不是技術限制，而是資源：每台設備每秒一次 CIP 讀取，各自佔一個
+# asyncio.to_thread 的執行緒。三台是現場實際會用到的量，再多就該考慮共用
+# executor 並限制併發，而不是無限制長出執行緒。
+_MAX_DEVICES = int(_WEB_CFG.get("max_devices", 3))
+
+_backends: dict[str, CaparocBackend] = {}
+_backends_lock = threading.Lock()
+
+
+def _normalize_ip(ip: str | None) -> str:
+    """
+    空字串／None → 預設設備的 IP。前端沒帶 ?ip= 時走這裡，維持單設備時代的行為。
+
+    退回的是**預設 backend 當下的 device_ip**（而非 config 的 default_ip）：
+    救援流程與改 IP 會就地換掉那個實例的位址，設定檔的值此時已經過期。
+
+    ⚠️ 這裡以模組變數 `backend` 直接取用預設實例，**不查 _backends[_default_ip]**：
+    改過 IP 之後該實例的 key 已經換成新位址（見 _rekey_backend），用舊 key 查會
+    落空、悄悄退回過期的設定檔值。物件參考不受 key 變動影響。
+    """
+    text = (ip or "").strip()
+    if text:
+        return text
+    inst = globals().get("backend")          # 模組載入期間尚未建立
+    return (inst.device_ip if inst is not None and inst.device_ip else _default_ip)
+
+
+def get_backend(ip: str | None = None) -> CaparocBackend:
+    """
+    取得（必要時建立）某台設備的 backend。
+
+    未指定 ip 就回預設設備，因此所有還沒帶 ip 的舊呼叫點行為不變——這是刻意的：
+    77 處 `backend.` 不需要一次全部改寫，沒帶參數的語意仍是「預設那一台」。
+
+    超過上限時**回傳既有的預設設備而非 raise**：這支函式在 WebSocket 迴圈與
+    每個端點都會被呼叫，讓它丟例外等於讓畫面整個掛掉。真正該擋下新增的地方是
+    /api/connect（使用者按按鈕的那一刻），在那裡回明確的錯誤訊息才有意義。
+    """
+    key = _normalize_ip(ip)
+    with _backends_lock:
+        inst = _backends.get(key)
+        if inst is None:
+            if len(_backends) >= _MAX_DEVICES:
+                return _backends.get(_default_ip) or next(iter(_backends.values()))
+            inst = CaparocBackend(key)
+            _backends[key] = inst
+        return inst
+
+
+def _rekey_backend(old_ip: str, new_ip: str) -> None:
+    """
+    設備 IP 改變後，把登錄簿的 key 一併換掉。
+
+    登錄簿以 IP 為 key，而「改設備 IP」這個操作會讓 backend.device_ip 與它的 key
+    對不上——不重新掛的話，該分頁之後帶著新 IP 進來會拿到一個全新的 backend
+    （沒連線），而真正連著的那個實例則永遠找不回來，形同洩漏一個名額。
+    """
+    if not new_ip or old_ip == new_ip:
+        return
+    with _backends_lock:
+        inst = _backends.pop(old_ip, None)
+        if inst is not None:
+            _backends[new_ip] = inst
+    if old_ip in _history_buffers:
+        # 同一台設備換位址，歷史接得下去，跟著搬而不是丟掉
+        _history_buffers[new_ip] = _history_buffers.pop(old_ip)
+
+
+# 預設設備。保留這個名字讓既有程式碼（含 lifespan 與尚未帶 ip 的端點）照常運作。
+backend = get_backend(_default_ip)
 
 
 # ==================== Lifespan ====================
@@ -221,11 +308,18 @@ async def lifespan(app: FastAPI):
         _WEB_LOGGER.error(f"啟動連線例外: {e}", extra={'log_module': 'WEB'})
     yield
     _WEB_LOGGER.log(_SYSTEM_LEVEL, "Web 服務關閉中...", extra={'log_module': 'WEB'})
-    # 用 daemon 執行緒執行斷線，避免 pycomm3 socket 阻塞時卡死終端機
-    _t = threading.Thread(target=backend.disconnect, daemon=True)
-    _t.start()
+    # 斷開**所有**已連線的設備，不只預設那一台：多分頁模式下另外兩台也持有
+    # CIP session，漏掉的話設備端會留著 stale session，下次連線可能被拒。
+    with _backends_lock:
+        _all = list(_backends.values())
+    # 用 daemon 執行緒執行斷線，避免 pycomm3 socket 阻塞時卡死終端機。
+    # 各台平行斷線而非逐一等待——三台都卡住時循序處理要等 9 秒。
+    _threads = [threading.Thread(target=d.disconnect, daemon=True) for d in _all]
+    for _t in _threads:
+        _t.start()
     try:
-        await asyncio.to_thread(_t.join, 3.0)  # 最多等 3 秒；daemon 執行緒不阻止進程退出
+        # 最多等 3 秒（總計，非每台）；daemon 執行緒不阻止進程退出
+        await asyncio.to_thread(lambda: [t.join(3.0) for t in _threads])
     except Exception:
         pass
 
@@ -249,10 +343,17 @@ app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="stati
 
 
 # ==================== 狀態格式化輔助 ====================
-def _format_status(raw: dict | None) -> dict:
-    """將 _read_current_status() 輸出轉換為前端友善格式。"""
+def _format_status(raw: dict | None, dev: CaparocBackend | None = None) -> dict:
+    """
+    將 _read_current_status() 輸出轉換為前端友善格式。
+
+    dev 省略時取預設設備。多設備下**必須傳**——額定範圍、唯讀旗標這些
+    module 層級的資訊是各台自己探測出來的（存在該 backend 的探測快取裡），
+    拿錯 backend 會把 A 設備的模組型號套到 B 設備的通道上。
+    """
+    dev = dev or backend
     if raw is None:
-        return {"connected": False, "device_ip": backend.device_ip, "error": "讀取失敗"}
+        return {"connected": False, "device_ip": dev.device_ip, "error": "讀取失敗"}
 
     global_byte = raw.get("global_status_byte", 0)
     channels_raw = raw.get("channels", {})
@@ -265,12 +366,12 @@ def _format_status(raw: dict | None) -> dict:
             "on":           ch["is_on"],
             "current_amps": round(ch["flowing_current"], 2),
             "nominal_amps": round(ch["nominal_current"], 1),
-            "nominal_readonly": backend.is_module_nominal_readonly(ch["module"]),
+            "nominal_readonly": dev.is_module_nominal_readonly(ch["module"]),
             # 型號標示的可調範圍；HTTP 讀不到型號時為 None，前端退回全域 limits
-            "nominal_min": (backend.get_module_nominal_range(ch["module"]) or (None, None))[0],
-            "nominal_max": (backend.get_module_nominal_range(ch["module"]) or (None, None))[1],
+            "nominal_min": (dev.get_module_nominal_range(ch["module"]) or (None, None))[0],
+            "nominal_max": (dev.get_module_nominal_range(ch["module"]) or (None, None))[1],
             # 固定額定型號的安培數；可調型為 None。反灰原因由此區分
-            "nominal_fixed": backend.get_module_fixed_nominal(ch["module"]),
+            "nominal_fixed": dev.get_module_fixed_nominal(ch["module"]),
             "warn_80":      ch["warning_80"],
             "overload":     ch["overload"],
             "short_circuit": ch["short_circuit"],
@@ -282,7 +383,7 @@ def _format_status(raw: dict | None) -> dict:
 
     return {
         "connected":      True,
-        "device_ip":      backend.device_ip,
+        "device_ip":      dev.device_ip,
         "module_count":   raw.get("module_count", 0),
         "voltage":        round(raw.get("voltage", 0.0), 2),
         "total_current":  round(raw.get("total_current", 0.0), 2),
@@ -367,45 +468,76 @@ def get_version():
 
 
 @app.get("/api/status")
-def get_status():
-    """取得設備完整狀態快照。"""
+def get_status(ip: str = Query(default=None)):
+    """取得設備完整狀態快照。ip 省略時取預設設備。"""
     if _DEMO_MODE:
         return _generate_demo_payload()
-    if not backend.is_connected:
-        return {"connected": False, "device_ip": backend.device_ip}
-    raw = backend._read_current_status()
-    return _format_status(raw)
+    dev = get_backend(ip)
+    if not dev.is_connected:
+        return {"connected": False, "device_ip": dev.device_ip}
+    raw = dev._read_current_status()
+    return _format_status(raw, dev)
 
 
 @app.post("/api/connect")
 async def api_connect(ip: str = Query(default=None)):
-    """建立連線。可選傳入新 IP（?ip=192.168.x.x）。"""
+    """
+    建立連線。可選傳入 IP（?ip=192.168.x.x）。
+
+    多設備語意：每個 IP 有自己的 backend，連新的一台**不會**把舊的踢掉，
+    因此其他分頁盯著的設備不受影響。這與單設備時代「改 device_ip 再重連」
+    的行為不同——那時換 IP 等於整個服務跟著跳台。
+    """
     if _DEMO_MODE:
         return {"success": True, "ip": "192.168.2.111 [DEMO]"}
-    if ip:
-        backend.device_ip = ip
-    success = await asyncio.to_thread(backend.connect)
+
+    key = _normalize_ip(ip)
+    # 上限檢查放在這裡（而不是 get_backend）：使用者按下按鈕的當下才是回報
+    # 「已達上限」有意義的時機，背景的 WS 迴圈拿不到也顯示不了這個錯誤。
+    with _backends_lock:
+        if key not in _backends and len(_backends) >= _MAX_DEVICES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"最多同時連線 {_MAX_DEVICES} 台設備，請先關閉其中一台的分頁或中斷連線",
+            )
+
+    dev = get_backend(key)
+    success = await asyncio.to_thread(dev.connect)
     if success:
-        _WEB_LOGGER.log(_SYSTEM_LEVEL, f"手動連線成功 ({backend.device_ip})",
+        _WEB_LOGGER.log(_SYSTEM_LEVEL, f"手動連線成功 ({dev.device_ip})",
                          extra={'log_module': 'WEB'})
-        recent = await asyncio.to_thread(_remember_connection)
-        return {"success": True, "ip": backend.device_ip, "recent": recent}
-    _WEB_LOGGER.warning(f"手動連線失敗 ({backend.device_ip})", extra={'log_module': 'WEB'})
-    raise HTTPException(status_code=503, detail=f"無法連線至 {backend.device_ip}")
+        recent = await asyncio.to_thread(_remember_connection, dev)
+        return {"success": True, "ip": dev.device_ip, "recent": recent}
+    _WEB_LOGGER.warning(f"手動連線失敗 ({dev.device_ip})", extra={'log_module': 'WEB'})
+    raise HTTPException(status_code=503, detail=f"無法連線至 {dev.device_ip}")
 
 
 @app.post("/api/disconnect")
-async def api_disconnect():
-    """斷開連線。"""
-    await asyncio.to_thread(backend.disconnect)
-    _WEB_LOGGER.log(_SYSTEM_LEVEL, f"手動斷線 ({backend.device_ip})", extra={'log_module': 'WEB'})
+async def api_disconnect(ip: str = Query(default=None)):
+    """
+    斷開連線並釋出該設備的資源。
+
+    從登錄簿移除（而非只是 disconnect）才能真正空出一個名額給下一台，
+    否則連過三台、全部斷線之後仍會卡在上限。歷史緩衝一併清掉，避免
+    同一個 IP 之後重連時接上一段舊曲線。
+    """
+    key = _normalize_ip(ip)
+    dev = get_backend(key)
+    await asyncio.to_thread(dev.disconnect)
+    with _backends_lock:
+        # 預設設備永遠留在登錄簿：沒帶 ?ip= 的請求都靠它，移掉會讓
+        # get_backend 在達到上限時找不到可退回的對象。
+        if key != _default_ip:
+            _backends.pop(key, None)
+    _history_buffers.pop(key, None)
+    _WEB_LOGGER.log(_SYSTEM_LEVEL, f"手動斷線 ({dev.device_ip})", extra={'log_module': 'WEB'})
     return {"success": True}
 
 
 # ==================== 最近連線設備 ====================
 # 清單存在 config.json 的 device.recent（見 src/app_config.py），不是 localStorage：
 # 現場換一台筆電、換瀏覽器或清快取都不該遺失，且打包成 exe 後跟著 config/ 一起走。
-def _remember_connection() -> list[dict]:
+def _remember_connection(dev: CaparocBackend | None = None) -> list[dict]:
     """
     把剛連上的設備寫進最近連線清單，並同步 device.default_ip。
 
@@ -413,11 +545,14 @@ def _remember_connection() -> list[dict]:
     設備識別資訊純粹用來讓使用者認得出哪台是哪台，讀不到就留 None，
     絕不能因此讓連線流程失敗，故整段包在 try 內。
 
+    dev 省略時取預設設備（lifespan 的開機自動連線走這條）。
+
     同步函式（get_device_info 會做多次 CIP 讀取），呼叫端請包 asyncio.to_thread。
     """
+    dev = dev or backend
     name = serial = None
     try:
-        identity = (backend.get_device_info() or {}).get("identity") or {}
+        identity = (dev.get_device_info() or {}).get("identity") or {}
         name = identity.get("product_name")
         sn = identity.get("serial_number")
         serial = str(sn) if sn is not None else None
@@ -426,8 +561,8 @@ def _remember_connection() -> list[dict]:
                           extra={'log_module': 'WEB'})
     # 順手把標籤用的識別 key 記下來——序號在這裡已經讀到了，
     # 標籤端點就不必為了取 S/N 再做一次 CIP 讀取（見 _device_label_key()）。
-    _remember_label_key(backend.device_ip, serial)
-    return app_config.record_connection(backend.device_ip, name, serial)
+    _remember_label_key(dev.device_ip, serial)
+    return app_config.record_connection(dev.device_ip, name, serial)
 
 
 # ==================== 通道自訂標籤（4.3.6）====================
@@ -449,27 +584,29 @@ def _remember_label_key(ip: str, serial: str | None) -> None:
         _label_key_cache[ip] = f"sn:{serial}"
 
 
-def _device_label_key() -> str:
+def _device_label_key(ip: str | None = None) -> str:
     """
-    目前設備的標籤索引 key。
+    指定設備的標籤索引 key（ip 省略時取預設設備）。
 
     以 device_ip 查快取——**不用單一「當前 key」變數**，因為斷線點散在七處
     （手動斷線、IP 變更、WebSocket 失聯、關機…），漏掛任何一處都會讓標籤
     張冠李戴。以 IP 查表則不必攔截斷線：換了 IP 自然查到另一筆或退回 ip:。
+    多設備下這個設計正好直接適用——每個分頁帶自己的 ip 進來查即可。
     """
     if _DEMO_MODE:
         return "ip:demo"
-    ip = backend.device_ip or ""
+    # 省略 ip 時退回預設設備當下的位址（_normalize_ip 已處理改過 IP 的情況）
+    ip = _normalize_ip(ip)
     return _label_key_cache.get(ip) or f"ip:{ip}"
 
 
 @app.get("/api/labels")
-def api_labels_get():
+def api_labels_get(ip: str = Query(default=None)):
     """
-    目前設備的標籤。**不檢查 is_connected**：未連線時前端仍要能顯示上次存的名稱
+    指定設備的標籤。**不檢查 is_connected**：未連線時前端仍要能顯示上次存的名稱
     （與 /api/config/limits 同樣的理由——這是本機設定值，與設備連線無關）。
     """
-    key = _device_label_key()
+    key = _device_label_key(ip)
     data = app_config.device_labels(key)
     return {"key": key, **data}
 
@@ -479,20 +616,21 @@ class LabelBody(BaseModel):
 
 
 @app.post("/api/labels/channel/{channel_id}")
-def api_label_set_channel(channel_id: int, body: LabelBody):
+def api_label_set_channel(channel_id: int, body: LabelBody,
+                          ip: str = Query(default=None)):
     """設定單一通道標籤。空字串＝清除。"""
     if channel_id < 1:
         raise HTTPException(status_code=422, detail="通道編號必須大於 0")
-    key = _device_label_key()
+    key = _device_label_key(ip)
     if not app_config.save_channel_label(key, channel_id, body.text):
         raise HTTPException(status_code=500, detail="標籤寫入設定檔失敗")
     return {"success": True, "key": key, **app_config.device_labels(key)}
 
 
 @app.post("/api/labels/device")
-def api_label_set_device(body: LabelBody):
+def api_label_set_device(body: LabelBody, ip: str = Query(default=None)):
     """設定設備層級標籤（例如「一號配電箱」）。空字串＝清除。"""
-    key = _device_label_key()
+    key = _device_label_key(ip)
     if not app_config.save_device_label(key, body.text):
         raise HTTPException(status_code=500, detail="標籤寫入設定檔失敗")
     return {"success": True, "key": key, **app_config.device_labels(key)}
@@ -526,26 +664,28 @@ def api_recent_delete(ip: str):
 
 
 @app.get("/api/device/network")
-async def api_device_network():
+async def api_device_network(ip: str = Query(default=None)):
     """讀取設備網路資訊（TCP/IP Interface + MAC）。"""
     if _DEMO_MODE:
         return {"ip": "192.168.2.111", "subnet": "255.255.255.0", "gateway": "192.168.2.1",
                 "mac": "00:A0:45:DE:MO:01", "hostname": "CAPAROC-DEMO", "dhcp": False}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
-    info = await asyncio.to_thread(backend.get_network_info)
+    info = await asyncio.to_thread(dev.get_network_info)
     return info
 
 
 @app.get("/api/device/info")
-async def api_device_info():
+async def api_device_info(ip: str = Query(default=None)):
     """讀取設備識別資訊與全域設定參數（Identity Object + Class 0x0F 全域設定）。"""
     if _DEMO_MODE:
         return {"vendor": "Phoenix Contact", "product_name": "CAPAROC-PM-EIP [DEMO]",
                 "serial": "DEMO-0000", "revision": "1.0", "firmware": "V1.00"}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
-    info = await asyncio.to_thread(backend.get_device_info)
+    info = await asyncio.to_thread(dev.get_device_info)
     return info
 
 
@@ -598,7 +738,7 @@ def _demo_webif_info() -> dict:
 
 
 @app.get("/api/device/webif")
-async def api_device_webif():
+async def api_device_webif(ip: str = Query(default=None)):
     """
     原廠 Web 介面（GET /webif/systeminfo + /webif/processdata）的補充唯讀資訊。
 
@@ -610,14 +750,14 @@ async def api_device_webif():
     """
     if _DEMO_MODE:
         return {"available": True, **_demo_webif_info()}
-    data = await asyncio.to_thread(caparoc_http.fetch_http_info, backend.device_ip)
+    data = await asyncio.to_thread(caparoc_http.fetch_http_info, get_backend(ip).device_ip)
     if data is None:
         return {"available": False}
     return {"available": True, **data}
 
 
 @app.post("/api/device/reprobe-nominal")
-async def api_reprobe_nominal():
+async def api_reprobe_nominal(ip: str = Query(default=None)):
     """
     強制重新探測各模組的額定電流可寫性，並覆寫快取。
 
@@ -629,11 +769,12 @@ async def api_reprobe_nominal():
         # 與 _generate_demo_payload() 的 _DEMO_READONLY_MODULES 一致；
         # 回空陣列會讓 demo 下的重新探測看起來「把 M2 變回可寫」，前後矛盾
         return {"success": True, "readonly_modules": [2]}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
-    await asyncio.to_thread(backend._probe_all_modules, True)
+    await asyncio.to_thread(dev._probe_all_modules, True)
     return {"success": True,
-            "readonly_modules": sorted(backend._nominal_readonly_modules)}
+            "readonly_modules": sorted(dev._nominal_readonly_modules)}
 
 
 # uvicorn.Server 實例，由直接執行入口設定。用 should_exit 而非 os.kill(SIGINT)——
@@ -712,36 +853,39 @@ async def api_restart_mode(demo: bool = Query(...)):
 
 
 @app.post("/api/channel/{channel_id}/on")
-def channel_on(channel_id: int):
-    """開啟通道（1-based 全域通道編號）。"""
+def channel_on(channel_id: int, ip: str = Query(default=None)):
+    """開啟通道（1-based 全域通道編號）。ip 決定操作哪一台設備。"""
     if _DEMO_MODE:
         return {"success": True, "channel": channel_id, "state": "on"}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="未連線")
-    module, ch = backend.get_module_and_channel(channel_id)
+    module, ch = dev.get_module_and_channel(channel_id)
     # show_result=False：終端機輸出前端看不到，WebSocket 一秒內就會推送真實狀態
-    ok = backend.set_channel(module, ch, True, show_result=False)
+    ok = dev.set_channel(module, ch, True, show_result=False)
     if not ok:
         raise HTTPException(status_code=500, detail="開啟失敗，請確認設備連線")
     return {"success": True, "channel": channel_id, "state": "on"}
 
 
 @app.post("/api/channel/{channel_id}/off")
-def channel_off(channel_id: int):
-    """關閉通道（1-based 全域通道編號）。"""
+def channel_off(channel_id: int, ip: str = Query(default=None)):
+    """關閉通道（1-based 全域通道編號）。ip 決定操作哪一台設備。"""
     if _DEMO_MODE:
         return {"success": True, "channel": channel_id, "state": "off"}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="未連線")
-    module, ch = backend.get_module_and_channel(channel_id)
-    ok = backend.set_channel(module, ch, False, show_result=False)
+    module, ch = dev.get_module_and_channel(channel_id)
+    ok = dev.set_channel(module, ch, False, show_result=False)
     if not ok:
         raise HTTPException(status_code=500, detail="關閉失敗，請確認設備連線")
     return {"success": True, "channel": channel_id, "state": "off"}
 
 
 @app.post("/api/channel/{channel_id}/nominal")
-def set_nominal(channel_id: int, current_amps: float = Query(...)):
+def set_nominal(channel_id: int, current_amps: float = Query(...),
+                ip: str = Query(default=None)):
     """設定通道額定電流（1-based 全域通道編號，範圍見 config.json）。"""
     amps_int = int(round(current_amps))
     if amps_int < _NOMINAL_MIN or amps_int > _NOMINAL_MAX:
@@ -749,10 +893,11 @@ def set_nominal(channel_id: int, current_amps: float = Query(...)):
                             detail=f"額定電流範圍 {_NOMINAL_MIN}–{_NOMINAL_MAX} A")
     if _DEMO_MODE:
         return {"success": True, "channel": channel_id, "nominal_amps": amps_int}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="未連線")
-    module, ch = backend.get_module_and_channel(channel_id)
-    ok = backend.set_nominal_current(module, ch, amps_int)
+    module, ch = dev.get_module_and_channel(channel_id)
+    ok = dev.set_nominal_current(module, ch, amps_int)
     if not ok:
         raise HTTPException(status_code=500, detail="設定失敗，請確認設備連線")
     return {"success": True, "channel": channel_id, "nominal_amps": amps_int}
@@ -762,6 +907,7 @@ class NominalBatchRequest(BaseModel):
     """批次設定額定電流的請求主體。"""
     channel_ids:  list[int]
     current_amps: float
+    ip:           str | None = None   # 目標設備；省略取預設
 
 
 @app.post("/api/channels/nominal")
@@ -783,15 +929,16 @@ async def set_nominal_batch(req: NominalBatchRequest):
         return {"ok": len(req.channel_ids), "fail": 0, "nominal_amps": amps_int,
                 "skipped": [],
                 "results": [{"channel": c, "ok": True} for c in req.channel_ids]}
-    if not backend.is_connected:
+    dev = get_backend(req.ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="未連線")
 
     # 跳過探測確認無法遠端設定的模組，避免白跑一趟 CIP 寫入
     targets, skipped = [], []
     id_by_target = {}
     for cid in req.channel_ids:
-        module, ch = backend.get_module_and_channel(cid)
-        if backend.is_module_nominal_readonly(module):
+        module, ch = dev.get_module_and_channel(cid)
+        if dev.is_module_nominal_readonly(module):
             skipped.append(cid)
             continue
         targets.append((module, ch, amps_int))
@@ -800,7 +947,7 @@ async def set_nominal_batch(req: NominalBatchRequest):
     if not targets:
         raise HTTPException(status_code=422, detail="所選通道的模組皆不支援遠端設定額定電流")
 
-    outcome = await asyncio.to_thread(backend.set_nominal_current_batch, targets)
+    outcome = await asyncio.to_thread(dev.set_nominal_current_batch, targets)
     results = [
         {"channel": id_by_target.get((r["module"], r["channel"])),
          "ok": r["ok"], "actual": r["actual"], "error": r["error"]}
@@ -818,25 +965,29 @@ async def set_nominal_batch(req: NominalBatchRequest):
 
 class StaticIpRequest(BaseModel):
     """設定設備靜態 IP 的請求主體。"""
-    ip:      str
+    ip:      str                         # 要寫入設備的**新** IP
     subnet:  str = "255.255.255.0"
     gateway: str = ""
+    # 要對**哪一台**設備動手（即該分頁目前連著的位址）。與上面的 ip 不同：
+    # ip 是目的地，這個是來源。省略時取預設設備。
+    ip_target: str | None = None
 
 
 @app.get("/api/ipconfig/current")
-async def api_ipconfig_current():
+async def api_ipconfig_current(ip: str = Query(default=None)):
     """讀取設備目前的網路設定（CIP 0xF5 Attr1/3/5，含 IP 取得方式）。"""
     if _DEMO_MODE:
         return {"success": True, "ip": "192.168.2.111", "subnet": "255.255.255.0",
                 "gateway": "192.168.2.1", "config_control": 0,
                 "config_control_str": "Static IP", "status": 0x35, "error": None}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
-    return await asyncio.to_thread(backend.read_device_network_config)
+    return await asyncio.to_thread(dev.read_device_network_config)
 
 
 @app.get("/api/ipconfig/hostname")
-async def api_hostname_get():
+async def api_hostname_get(ip: str = Query(default=None)):
     """
     讀取設備主機名稱（CIP 0xF5 Attr 6）。
 
@@ -846,9 +997,10 @@ async def api_hostname_get():
     """
     if _DEMO_MODE:
         return {"success": True, "hostname": _demo_hostname, "error": None}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
-    name = await asyncio.to_thread(backend.get_device_hostname)
+    name = await asyncio.to_thread(dev.get_device_hostname)
     if name is None:
         return {"success": False, "hostname": None, "error": "讀取失敗（設備可能不支援 Attr 6）"}
     return {"success": True, "hostname": name, "error": None}
@@ -856,6 +1008,7 @@ async def api_hostname_get():
 
 class HostnameBody(BaseModel):
     hostname: str = ""
+    ip:       str | None = None   # 目標設備；省略取預設
 
 
 @app.post("/api/ipconfig/hostname")
@@ -883,10 +1036,11 @@ async def api_hostname_set(body: HostnameBody):
         _demo_hostname = name
         return {"success": True, "applied": True, "readback": name, "error": None}
 
-    if not backend.is_connected:
+    dev = get_backend(body.ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
 
-    res = await asyncio.to_thread(backend.set_device_hostname, name)
+    res = await asyncio.to_thread(dev.set_device_hostname, name)
     if not res["success"]:
         raise HTTPException(status_code=502, detail=res["error"] or "寫入失敗")
     _WEB_LOGGER.log(_SYSTEM_LEVEL,
@@ -959,7 +1113,8 @@ async def api_ipconfig_static(req: StaticIpRequest):
     """
     if _DEMO_MODE:
         return {"success": True, "new_ip": req.ip, "online": True, "reconnected": True}
-    if not backend.is_connected:
+    dev = get_backend(req.ip_target)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
 
     if not is_valid_ip(req.ip):
@@ -969,9 +1124,9 @@ async def api_ipconfig_static(req: StaticIpRequest):
     if req.gateway and not is_valid_ip(req.gateway):
         raise HTTPException(status_code=422, detail=f"「{req.gateway}」不是合法的閘道位址")
 
-    old_ip = backend.device_ip
+    old_ip = dev.device_ip
     result = await asyncio.to_thread(
-        backend.set_device_ip, None, req.ip, req.subnet, req.gateway)
+        dev.set_device_ip, None, req.ip, req.subnet, req.gateway)
     if not result['success']:
         _WEB_LOGGER.warning(f"設備 IP 寫入失敗 ({old_ip} → {req.ip}): {result['error']}",
                             extra={'log_module': 'WEB'})
@@ -981,14 +1136,15 @@ async def api_ipconfig_static(req: StaticIpRequest):
                     extra={'log_module': 'WEB'})
 
     # 舊連線已隨 IP 變更失效，先清乾淨再指向新位址
-    await asyncio.to_thread(backend.disconnect)
-    backend.device_ip = req.ip
+    await asyncio.to_thread(dev.disconnect)
+    dev.device_ip = req.ip
+    _rekey_backend(old_ip, req.ip)
 
     # 純 TCP 44818 探測，不碰 _cip_lock，不會卡住 WebSocket 推送
     online = await asyncio.to_thread(wait_for_device, req.ip, 30.0)
     reconnected = False
     if online:
-        reconnected = await asyncio.to_thread(backend.connect)
+        reconnected = await asyncio.to_thread(dev.connect)
 
     _WEB_LOGGER.log(_SYSTEM_LEVEL,
                     f"IP 變更結果：new_ip={req.ip} online={online} reconnected={reconnected}",
@@ -998,7 +1154,7 @@ async def api_ipconfig_static(req: StaticIpRequest):
 
 
 @app.post("/api/ipconfig/dhcp")
-async def api_ipconfig_dhcp():
+async def api_ipconfig_dhcp(ip: str = Query(default=None)):
     """
     將設備切換為 DHCP 模式。
 
@@ -1007,15 +1163,16 @@ async def api_ipconfig_dhcp():
     """
     if _DEMO_MODE:
         return {"success": True, "note": "[DEMO] 已切換為 DHCP"}
-    if not backend.is_connected:
+    dev = get_backend(ip)
+    if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
 
-    old_ip = backend.device_ip
-    result = await asyncio.to_thread(backend.set_device_dhcp, None)
+    old_ip = dev.device_ip
+    result = await asyncio.to_thread(dev.set_device_dhcp, None)
     if not result['success']:
         raise HTTPException(status_code=500, detail=f"寫入失敗: {result['error']}")
 
-    await asyncio.to_thread(backend.disconnect)
+    await asyncio.to_thread(dev.disconnect)
     _WEB_LOGGER.log(_SYSTEM_LEVEL, f"設備已切換為 DHCP 模式（原 IP {old_ip}），連線已中斷",
                     extra={'log_module': 'WEB'})
     return {"success": True,
@@ -1127,9 +1284,15 @@ async def api_ipconfig_assign(req: DhcpAssignRequest):
         raise HTTPException(status_code=409, detail="另一項 DHCP 作業進行中，請稍候")
     try:
         _dhcp_cancel.clear()
-        # 設備可能還連著舊 session，先斷開以免占用
-        if backend.is_connected:
-            await asyncio.to_thread(backend.disconnect)
+        # 待指派的那個位址若已有 backend 連著（例如上一次救援留下的、或使用者
+        # 先前連過同一個 IP），先斷開以免占用 session。
+        #
+        # ⚠️ 只斷**這個位址**的，不是無條件斷預設那一台：救援對象是失聯設備，
+        # 與其他分頁正在看的設備無關，把別人的連線斷掉純屬誤傷。
+        with _backends_lock:
+            _existing = _backends.get(req.ip)
+        if _existing is not None and _existing.is_connected:
+            await asyncio.to_thread(_existing.disconnect)
 
         sock, err = await asyncio.to_thread(open_dhcp_socket, req.iface_ip)
         if sock is None:
@@ -1157,16 +1320,29 @@ async def api_ipconfig_assign(req: DhcpAssignRequest):
     online = await asyncio.to_thread(wait_for_device, req.ip, 40.0)
     static_set, connected = False, False
     if online:
-        backend.device_ip = req.ip
-        connected = await asyncio.to_thread(backend.connect)
+        # 救回來的設備用**它自己的** backend，不動預設那一台。
+        #
+        # 早期版本是借用預設 backend（把它的 device_ip 改成救回來的位址再 rekey）。
+        # 單設備時代沒問題，多分頁下卻會把**別的分頁正在看的那一台**整個挪走：
+        # 預設 backend 很可能正被某個沒帶 ?ip= 的分頁使用，救援一跑，那個分頁的
+        # 畫面就會無聲無息地切換到另一台設備的數值——沒有錯誤、沒有提示。
+        #
+        # 改用 get_backend(req.ip) 之後，救援只影響救援目標；已達上限時它會退回
+        # 預設實例（見 get_backend），這裡明確擋掉，寧可回報錯誤也不要誤動別台。
+        dev = get_backend(req.ip)
+        if dev.device_ip != req.ip:
+            raise HTTPException(
+                status_code=409,
+                detail=f"最多同時連線 {_MAX_DEVICES} 台設備，請先關閉其中一台的分頁或中斷連線後再救援")
+        connected = await asyncio.to_thread(dev.connect)
         if connected:
             result = await asyncio.to_thread(
-                backend.set_device_ip, None, req.ip, req.subnet, req.gateway)
+                dev.set_device_ip, None, req.ip, req.subnet, req.gateway)
             static_set = bool(result.get('success'))
             # 固化靜態後連線通常會斷，重連一次
-            await asyncio.to_thread(backend.disconnect)
+            await asyncio.to_thread(dev.disconnect)
             if await asyncio.to_thread(wait_for_device, req.ip, 30.0):
-                connected = await asyncio.to_thread(backend.connect)
+                connected = await asyncio.to_thread(dev.connect)
 
     _WEB_LOGGER.log(_SYSTEM_LEVEL,
                     f"設備救援結果：ip={req.ip} assigned={assigned} online={online} "
@@ -1207,10 +1383,12 @@ def clear_logs():
 
 
 @app.get("/api/history")
-def get_history(minutes: int = Query(default=10, ge=1, le=30)):
-    """取得歷史感測資料（最近 N 分鐘，最多 30 分鐘）。"""
-    count = min(minutes * 60, len(_history_buffer))
-    entries = list(_history_buffer)[-count:] if count > 0 else []
+def get_history(minutes: int = Query(default=10, ge=1, le=30),
+                ip: str = Query(default=None)):
+    """取得歷史感測資料（最近 N 分鐘，最多 30 分鐘）。ip 省略時取預設設備。"""
+    buf = _history_for(_normalize_ip(ip))
+    count = min(minutes * 60, len(buf))
+    entries = list(buf)[-count:] if count > 0 else []
 
     if not entries:
         return {"timestamps": [], "voltage": [], "total_current": [], "channels": {}}
@@ -1343,9 +1521,20 @@ async def _ws_idle_shutdown():
     _request_server_exit()
 
 
+# 每台設備目前由哪一條 WS 連線負責寫歷史緩衝。
+# 兩個分頁看同一台時兩條迴圈都在跑，若都往緩衝裡寫，取樣率會變成 2 Hz，
+# 圖表的時間軸就被壓縮成一半——只讓第一條連線寫，其餘只負責推送。
+_history_writer: dict[str, int] = {}     # {ip: id(websocket)}
+
+
 @app.websocket("/ws/status")
-async def ws_status(websocket: WebSocket):
-    """每秒推送設備狀態至前端；前端斷線時自動清理。"""
+async def ws_status(websocket: WebSocket, ip: str = Query(default=None)):
+    """
+    每秒推送指定設備的狀態至前端；前端斷線時自動清理。
+
+    每個瀏覽器分頁一條連線，各自帶 ?ip= 指定要看哪一台，因此分頁之間互不影響。
+    ip 省略時看預設設備，維持單設備時代的行為（舊書籤不會壞）。
+    """
     global _ws_client_count, _ws_had_client, _ws_auto_task
 
     await websocket.accept()
@@ -1356,22 +1545,28 @@ async def ws_status(websocket: WebSocket):
         _ws_auto_task.cancel()
         _ws_auto_task = None
 
+    key = _normalize_ip(ip)
+    dev = get_backend(key)
+    hist = _history_for(key)
+    _history_writer.setdefault(key, id(websocket))
+
     try:
         while True:
             if _DEMO_MODE:
                 payload = _generate_demo_payload()
-            elif backend.is_connected:
-                raw = await asyncio.to_thread(backend._read_current_status)
+            elif dev.is_connected:
+                raw = await asyncio.to_thread(dev._read_current_status)
                 if raw is None:
                     # 設備失聯：清理連線旗標，讓前端可以正常重連
-                    await asyncio.to_thread(backend.disconnect)
-                payload = _format_status(raw)
+                    await asyncio.to_thread(dev.disconnect)
+                payload = _format_status(raw, dev)
             else:
-                payload = {"connected": False, "device_ip": backend.device_ip}
+                payload = {"connected": False, "device_ip": dev.device_ip}
             await websocket.send_json(payload)
-            # 推送至歷史緩衝（僅已連線且有通道資料時）
-            if payload.get('connected') and payload.get('channels'):
-                _history_buffer.append({
+            # 推送至歷史緩衝（僅已連線、有通道資料，且本連線是該設備的寫入者）
+            if (payload.get('connected') and payload.get('channels')
+                    and _history_writer.get(key) == id(websocket)):
+                hist.append({
                     'ts':            _datetime.now().strftime("%H:%M:%S"),
                     'voltage':       payload['voltage'],
                     'total_current': payload['total_current'],
@@ -1386,6 +1581,9 @@ async def ws_status(websocket: WebSocket):
                             extra={'log_module': 'WEB'})
     finally:
         _ws_client_count -= 1
+        # 讓出歷史寫入者的位置，下一條看同一台的連線會接手
+        if _history_writer.get(key) == id(websocket):
+            _history_writer.pop(key, None)
         # 最後一個客戶端斷線 → 啟動倒數，逾時自動 shutdown
         if _ws_client_count <= 0:
             _ws_auto_task = asyncio.create_task(_ws_idle_shutdown())

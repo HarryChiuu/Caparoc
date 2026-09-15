@@ -8,7 +8,7 @@
 #   conda env create -f environment.yml
 #   conda activate caparoc
 #
-# 驗證環境可用（應輸出 171 passed）：
+# 驗證環境可用（應全部通過；項數隨測試增加而變動，以實際輸出為準）：
 #   python -m pytest
 
 # 本檔只列真正 import 得到的東西，已用乾淨環境（只裝本檔套件）實測跑過
@@ -52,8 +52,17 @@ dependencies:
       #      PIL/tkinter，體積由 21 MB 膨脹到 103 MB
       - scapy>=2.7.0
 
+      # 靜態檢查。**不是可選的**：ruff.toml 是進版控的專案設定，
+      # 打包前檢查會跑它；不裝的話新建的環境跑不了 `ruff check`。
+      - ruff>=0.16.0
+
+      # 打包 Windows exe（Phase 5.3）。列在這裡讓新環境一次到位——
+      # 先前它被註解掉，PACKAGING_SOP 的 A-1 因此多一個「手動補裝」步驟。
+      #   ⚠️ 必須先 conda activate caparoc 再執行 PyInstaller，否則漏收
+      #      ffi.dll／libssl-3-x64.dll，build 全綠但 exe 一啟動就 ImportError。
+      #      packaging/build.ps1 會自動處理這件事。
+      - pyinstaller>=6.22.2
+
       # 其餘開發工具（可選，按需安裝）
-      # - ruff>=0.16.0
       # - pytest-cov>=4.1.0
-      # - pyinstaller>=6.22.2   # ⚠️ 必須先 conda activate sv 再執行，否則漏收 ffi.dll
       # - ipython>=8.12.0

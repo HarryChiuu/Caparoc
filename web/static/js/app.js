@@ -17,6 +17,8 @@ const UI_ICON_PATHS = {
     rescue:   'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v8M8 12h8',  // 救援（十字）
     antenna:  'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8M12 15v7', // 偵測廣播
     chart:    'M3 3v16a2 2 0 0 0 2 2h16M7 15l3.5-4 3 3L21 7',             // 圖表
+    external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3', // 在新分頁開啟
+    warn:     'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01', // 警示三角
     gear:     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'
         + 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06'
         + 'a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09'
@@ -31,6 +33,35 @@ const UI_ICON_PATHS = {
 
 const app = createApp({
     setup() {
+
+        // ── 本分頁看哪一台設備（多設備分頁）────────────────────────
+        // 一個伺服器、一個 port，多個瀏覽器分頁，每頁一台設備：
+        //     http://localhost:8001/?ip=192.168.2.111
+        //
+        // 為什麼用「瀏覽器分頁 + URL 參數」而不是頁面內的頁籤：每個分頁本來就是
+        // 一個獨立的 Vue app，state 仍是單一物件、所有頁面照舊綁在它上面，
+        // 前端幾乎不用改。分頁之間天然隔離，不必把 state 改造成 states[ip]。
+        // 附帶好處是分頁可拖到第二螢幕、可各自重整、網址能存書籤直接開到某一台。
+        //
+        // 沒帶 ?ip= 時 deviceIp 是空字串，所有請求就不帶 ip 參數，後端取
+        // device.default_ip——與單設備時代的行為完全一致，舊書籤不會壞。
+        const deviceIp = (() => {
+            try {
+                return (new URLSearchParams(location.search).get('ip') || '').trim();
+            } catch (_) { return ''; }
+        })();
+
+        // 在 URL 後面掛上本分頁的 ip。**所有**打 /api 的地方都要走這裡——
+        // 漏掉一處就會把指令送到別台設備上（開關通道尤其危險），
+        // 所以寧可統一包一層，而不是在二十個 fetch 各自手動串參數。
+        function withIp(url) {
+            if (!deviceIp) return url;
+            return url + (url.includes('?') ? '&' : '?')
+                       + 'ip=' + encodeURIComponent(deviceIp);
+        }
+
+        // fetch 的薄包裝：唯一的作用就是自動帶上 ip。
+        const apiFetch = (url, opts) => fetch(withIp(url), opts);
 
         // -- 頁面導覽 --
         const currentPage = ref('dashboard');
@@ -156,6 +187,15 @@ const app = createApp({
         })());
         let ws = null;
         let wsRetryTimer = null;
+        // WebSocket 重連退避：3 → 6 → 12 → 24 → 30（上限），onopen 時重置。
+        const WS_RETRY_MIN = 3000;
+        const WS_RETRY_MAX = 30000;
+        let wsRetryDelay = WS_RETRY_MIN;
+        // 與**控制程式**的連線是否活著。注意這與 state.connected 是兩回事：
+        // 後者是控制程式與**設備**之間的 CIP 連線。兩者分開才答得出
+        // 「是設備斷了，還是這支程式自己掛了」——過去兩種情況畫面長得一模一樣：
+        // 數值靜止、沒有任何提示。
+        const wsAlive = ref(true);
         let _wasConnected = false;  // 連線狀態變化偵測
         const wasEverConnected = ref(false);  // 曾成功連線過（斷線後保留資料供查看）
 
@@ -192,8 +232,57 @@ const app = createApp({
             return 'bar-ok';
         }
 
+        // 換設備時清掉所有「綁在某一台設備上」的前端資料。
+        //
+        // 這些東西共通點是：不在每秒的 WebSocket payload 裡，各自抓一次就留著，
+        // 所以換了設備也不會自己更新。networkInfo / deviceInfo / webifInfo 還會
+        // 寫進 localStorage，不一併清掉的話重整分頁又會把舊設備的值撈回來。
+        //
+        // 圖表歷史同樣要清：兩台設備的電流接在同一條曲線上，中間沒有斷點，
+        // 看起來像同一台在某一秒突然跳了值。
+        function _resetDeviceScopedData() {
+            networkInfo.value = null;
+            deviceInfo.value  = null;
+            webifInfo.value   = null;
+            for (const k of ['caparoc_network_info', 'caparoc_device_info',
+                             'caparoc_webif_info']) {
+                try { localStorage.removeItem(k); } catch (_) { /* 私密模式 */ }
+            }
+
+            // 標籤：以設備序號綁定，舊的一定不適用新設備
+            Object.keys(channelLabels).forEach(k => delete channelLabels[k]);
+            deviceLabel.value = '';
+            Object.keys(labelDrafts).forEach(k => delete labelDrafts[k]);
+            Object.keys(labelFeedback).forEach(k => delete labelFeedback[k]);
+
+            // 圖表緩衝按通道編號索引，新設備通道數不同會對不起來
+            _chartHistory.timestamps.length   = 0;
+            _chartHistory.voltage.length      = 0;
+            _chartHistory.totalCurrent.length = 0;
+            _chartHistory.channels = {};
+            // chartChannelVisible 刻意**不在這裡清**：呼叫點在 state.channels 已
+            // 更新之後，新設備的通道此時已被標成可見，清掉會把它們一起掃走，
+            // 圖表就變成一條線都不顯示。改為只刪掉新設備沒有的通道編號。
+            const _liveIds = new Set(state.channels.map(ch => ch.id));
+            Object.keys(chartChannelVisible).forEach(k => {
+                if (!_liveIds.has(Number(k))) delete chartChannelVisible[k];
+            });
+            // 資料集是建圖時依當時的通道建立的，通道變了得重建才會對
+            if (currentPage.value === 'charts') nextTick(_initCharts);
+            else _destroyCharts();
+        }
+
         function applyStatus(data) {
             const isConnected = data.connected ?? false;
+
+            // 設備切換偵測。**必須在覆寫 state.device_ip 之前比對**。
+            //
+            // 換一台設備時前端不會經過「斷線」那一拍：/api/connect 在同一次 await
+            // 裡改 IP 並重連，_wasConnected 從頭到尾都是 true。只看「斷→通」的話，
+            // 標籤、網路資訊、韌體版本、故障記憶全部會留著上一台的，而且沒有任何
+            // 錯誤訊息——畫面看起來完全正常，只是資料是別台的。
+            const ipChanged = isConnected && state.device_ip
+                              && (data.device_ip ?? '') !== state.device_ip;
 
             if (isConnected) {
                 // 已連線：完整更新所有狀態
@@ -219,8 +308,12 @@ const app = createApp({
 
             state.connected = isConnected;
 
-            // 連線狀態變化偵測（斷→通時重新讀取設備資訊）
-            if (!_wasConnected && state.connected) {
+            // 連線狀態變化偵測（斷→通、或換了另一台設備時重新讀取設備資訊）
+            if ((!_wasConnected && state.connected) || ipChanged) {
+                // 換設備：上一台的資料一律作廢再重抓。不清的話，新設備某一項
+                // 讀取失敗時畫面會靜靜沿用舊值（localStorage 還會讓它跨重整存活），
+                // 比顯示「—」危險得多。
+                if (ipChanged) _resetDeviceScopedData();
                 fetchNetworkInfo();
                 fetchDeviceInfo();
                 // 標籤以設備序號綁定，連上才知道要查哪一台（故不放 onMounted）
@@ -257,17 +350,49 @@ const app = createApp({
         function connectWs() {
             clearTimeout(wsRetryTimer);
             if (ws) { try { ws.close(); } catch (_) { } }
-            ws = new WebSocket(`ws://${location.host}/ws/status`);
-            ws.onmessage = (e) => applyStatus(JSON.parse(e.data));
-            ws.onclose = () => { wsRetryTimer = setTimeout(connectWs, 3000); };
+
+            // ⚠️ 協定必須跟著頁面走，不能寫死 ws://。
+            // 頁面若經 HTTPS 提供（反向代理、或日後上 TLS），瀏覽器的混合內容規則
+            // 會直接拒絕 ws:// 的連線——**不會**丟 JS 例外，只是一路 onclose，
+            // 症狀是「即時數值不動」但主控台與 log 都乾乾淨淨。
+            const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            // 帶上本分頁的 ip：伺服器據此決定要推哪一台設備的狀態
+            ws = new WebSocket(`${wsProto}//${location.host}${withIp('/ws/status')}`);
+
+            ws.onopen = () => {
+                wsRetryDelay = WS_RETRY_MIN;   // 連上就重置退避，下次斷線仍從 3 秒開始
+                wsAlive.value = true;
+            };
+            ws.onmessage = (e) => {
+                wsAlive.value = true;
+                applyStatus(JSON.parse(e.data));
+            };
+            ws.onclose = () => {
+                wsAlive.value = false;
+                // 使用者主動關閉（doCloseTab）時不再重連，否則會跟關閉流程打架
+                if (isShuttingDown.value) return;
+                // 指數退避：伺服器真的收攤時，固定 3 秒等於一天敲 28800 次，
+                // 純粹浪費且讓 log 難看。連上後由 onopen 重置。
+                wsRetryTimer = setTimeout(connectWs, wsRetryDelay);
+                wsRetryDelay = Math.min(wsRetryDelay * 2, WS_RETRY_MAX);
+            };
             ws.onerror = () => { ws.close(); };
         }
 
         async function doConnect() {
             if (connecting.value) return;   // 防止重複點擊
+            const ip = ipInput.value.trim();
+
+            // 本分頁已釘在某一台（網址有 ?ip=），而使用者要連的是**另一台**：
+            // 留在原地會讓網址與畫面說的是兩台設備，之後重整又跳回原本那台。
+            // 直接換掉網址重新載入，語意才一致——等同「這個分頁改看那一台」。
+            if (deviceIp && ip && ip !== deviceIp) {
+                location.href = `/?ip=${encodeURIComponent(ip)}`;
+                return;
+            }
+
             connecting.value = true;
             state.error = '';
-            const ip = ipInput.value.trim();
             const qs = ip ? `?ip=${encodeURIComponent(ip)}` : '';
             try {
                 const r = await fetch(`/api/connect${qs}`, { method: 'POST' });
@@ -285,8 +410,28 @@ const app = createApp({
             }
         }
 
+        // ── 在新分頁開啟另一台設備 ──────────────────────────────
+        // 上限與後端的 web.max_devices 一致；這裡只是先擋一手，真正的把關在
+        // /api/connect（回 409）——前端算得出的數字不等於伺服器的實際狀態。
+        const MAX_DEVICES = 3;
+
+        // 最近連線清單扣掉「本分頁正在看的這一台」——列出自己沒有意義，
+        // 點下去只會開出一個內容完全相同的分頁。
+        const otherRecentIps = computed(() => {
+            const self = deviceIp || state.device_ip;
+            return recentIps.value.filter(d => d.ip !== self);
+        });
+
+        function openDeviceTab(ip) {
+            const target = (ip || '').trim();
+            if (!target) return;
+            ipPickerOpen.value = false;
+            // noopener：新分頁拿不到 window.opener，避免它能反向操作本頁
+            window.open(`/?ip=${encodeURIComponent(target)}`, '_blank', 'noopener');
+        }
+
         async function doDisconnect() {
-            await fetch('/api/disconnect', { method: 'POST' });
+            await apiFetch('/api/disconnect', { method: 'POST' });
         }
 
         // -- 最近連線過的設備（來源是後端 config.json，不是 localStorage）--
@@ -354,7 +499,7 @@ const app = createApp({
 
         async function fetchNetworkInfo() {
             try {
-                const r = await fetch('/api/device/network');
+                const r = await apiFetch('/api/device/network');
                 if (r.ok) {
                     const data = await r.json();
                     // 只在有至少一個有效欄位時才更新，避免以全 null 覆蓋快取
@@ -384,7 +529,7 @@ const app = createApp({
 
         async function fetchDeviceInfo() {
             try {
-                const r = await fetch('/api/device/info');
+                const r = await apiFetch('/api/device/info');
                 if (r.ok) {
                     const data = await r.json();
                     // 只在有至少一個有效識別欄位時才更新，避免以全 null 覆蓋快取
@@ -422,7 +567,7 @@ const app = createApp({
 
         async function fetchWebifInfo() {
             try {
-                const r = await fetch('/api/device/webif');
+                const r = await apiFetch('/api/device/webif');
                 if (r.ok) {
                     const data = await r.json();
                     if (data.available) {
@@ -604,7 +749,7 @@ const app = createApp({
             if (hostnameBusy.value) return;
             hostnameBusy.value = true;
             try {
-                const r = await fetch('/api/ipconfig/hostname');
+                const r = await apiFetch('/api/ipconfig/hostname');
                 const body = await r.json().catch(() => ({}));
                 if (r.ok && body.success) {
                     hostnameCurrent.value = body.hostname ?? '';
@@ -628,7 +773,7 @@ const app = createApp({
             hostnameBusy.value = true;
             setHostnameFeedback({ ok: true, msg: '寫入中…' });
             try {
-                const r = await fetch('/api/ipconfig/hostname', {
+                const r = await apiFetch('/api/ipconfig/hostname', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ hostname: name }),
@@ -661,7 +806,7 @@ const app = createApp({
 
         async function fetchIpCurrent() {
             try {
-                const r = await fetch('/api/ipconfig/current');
+                const r = await apiFetch('/api/ipconfig/current');
                 if (!r.ok) return false;
                 const data = await r.json();
                 ipCurrent.value = data;
@@ -921,10 +1066,14 @@ const app = createApp({
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             ip: ipForm.ip, subnet: ipForm.subnet, gateway: ipForm.gateway,
+                            // ip 是要寫入的**新**位址，ip_target 才是「對哪一台動手」
+                            ...(deviceIp ? { ip_target: deviceIp } : {}),
                         }),
                     }
                     : { method: 'POST' };
-                const r = await fetch(url, opts);
+                // DHCP 那條沒有 body，ip 走 query；靜態那條的 ip_target 已在 body 裡，
+                // 多帶一個 query 參數無害（後端不讀），統一走 apiFetch 比較不會漏。
+                const r = await apiFetch(url, opts);
                 const body = await r.json().catch(() => ({}));
                 if (!r.ok) {
                     ipApplyFeedback.value = { ok: false, msg: body.detail ?? ('失敗 (HTTP ' + r.status + ')') };
@@ -960,7 +1109,7 @@ const app = createApp({
             channelToggling[ch.id] = true;
             const action = ch.on ? 'off' : 'on';
             try {
-                const r = await fetch(`/api/channel/${ch.id}/${action}`, { method: 'POST' });
+                const r = await apiFetch(`/api/channel/${ch.id}/${action}`, { method: 'POST' });
                 if (!r.ok) throw new Error(String(r.status));
             } catch (e) {
                 channelToggleError[ch.id] = true;
@@ -1039,7 +1188,7 @@ const app = createApp({
 
         async function fetchLabels() {
             try {
-                const r = await fetch('/api/labels');
+                const r = await apiFetch('/api/labels');
                 if (!r.ok) return;              // 取不到就維持空白，不擋其他功能
                 _applyLabels(await r.json());
             } catch (e) { /* 標籤非關鍵路徑 */ }
@@ -1055,7 +1204,7 @@ const app = createApp({
             labelBusy[slot] = true;
             labelFeedback[slot] = { ok: true, busy: true, msg: '儲存中…' };
             try {
-                const r = await fetch(url, {
+                const r = await apiFetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text }),
@@ -1171,7 +1320,7 @@ const app = createApp({
             nominalBusy[chId] = true;
             nominalFeedback[chId] = { ok: true, msg: '設定中…' };
             try {
-                const r = await fetch(`/api/channel/${chId}/nominal?current_amps=${val}`, { method: 'POST' });
+                const r = await apiFetch(`/api/channel/${chId}/nominal?current_amps=${val}`, { method: 'POST' });
                 if (r.ok) {
                     nominalFeedback[chId] = { ok: true, msg: '✓ 已設定' };
                     nominalInputs[chId] = '';
@@ -1191,10 +1340,15 @@ const app = createApp({
         // 先前是前端 for 迴圈逐一 await，8 通道最壞要 24 秒，
         // 期間每個請求都搶後端的 _cip_lock，WebSocket 推送會被排隊卡住。
         async function postNominalBatch(channelIds, val) {
+            // ip 走 body 而非 query（後端的 NominalBatchRequest 有 ip 欄位），
+            // 所以這裡用原生 fetch 並自己帶，不經過 apiFetch
             const r = await fetch('/api/channels/nominal', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ channel_ids: channelIds, current_amps: val }),
+                body: JSON.stringify({
+                    channel_ids: channelIds, current_amps: val,
+                    ...(deviceIp ? { ip: deviceIp } : {}),
+                }),
             });
             const body = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(body.detail ?? `設定失敗 (HTTP ${r.status})`);
@@ -1318,7 +1472,7 @@ const app = createApp({
             reprobeStatus.ok = true;
             reprobeStatus.msg = '偵測中…';
             try {
-                const r = await fetch('/api/device/reprobe-nominal', { method: 'POST' });
+                const r = await apiFetch('/api/device/reprobe-nominal', { method: 'POST' });
                 const body = await r.json().catch(() => ({}));
                 if (!r.ok) throw new Error(body.detail ?? `偵測失敗 (HTTP ${r.status})`);
                 const ro = body.readonly_modules ?? [];
@@ -1381,14 +1535,23 @@ const app = createApp({
             Math.max(1, Math.ceil(logTotal.value / logPageSize.value))
         );
 
+        // 遞增序號，用來丟掉「發得早、回得晚」的過期回應。
+        // 三路會並發打這支：2 秒輪詢、切換等級篩選（watch）、手動重整按鈕。
+        // 沒有這道比對的話，先發的慢請求後到就會把新篩選的結果蓋回舊的——
+        // 畫面顯示的是另一組條件的資料，而且看起來完全正常。
+        let _logSeq = 0;
+
         async function fetchLogs() {
+            const seq = ++_logSeq;
             const offset = logPage.value * logPageSize.value;
             try {
                 const r = await fetch(
                     `/api/logs?level=${logFilter.value}&limit=${logPageSize.value}&offset=${offset}`
                 );
+                if (seq !== _logSeq) return;      // 已有更新的請求發出，這筆作廢
                 if (r.ok) {
                     const data = await r.json();
+                    if (seq !== _logSeq) return;  // await json() 期間也可能被超車
                     logTotal.value = data.total;
                     logEntries.value = data.entries;
                     // 頁碼超出範圍時自動修正
@@ -1415,12 +1578,25 @@ const app = createApp({
             logAutoScroll.value = !logAutoScroll.value;
         }
 
+        // 翻頁一律先關掉自動更新。
+        // 輪詢每 2 秒會把 logPage 歸零（新 log 一直進來，停在第 2 頁看到的是
+        // 不斷變動的舊資料，沒有意義），所以自動更新開著時翻頁最多撐 2 秒就被拉回
+        // 第 0 頁——分頁按鈕在預設狀態下形同不能用，而使用者不會知道原因。
+        // 語意等同影片播放中拖 timeline 就暫停：要翻頁就是要停下來看。
+        function _pauseAutoForPaging() {
+            if (logAutoScroll.value) logAutoScroll.value = false;
+        }
+
         function logPrevPage() {
-            if (logPage.value > 0) { logPage.value--; fetchLogs(); }
+            if (logPage.value > 0) { _pauseAutoForPaging(); logPage.value--; fetchLogs(); }
         }
 
         function logNextPage() {
-            if (logPage.value < logTotalPages.value - 1) { logPage.value++; fetchLogs(); }
+            if (logPage.value < logTotalPages.value - 1) {
+                _pauseAutoForPaging();
+                logPage.value++;
+                fetchLogs();
+            }
         }
 
         // -- 圖表監控 computed --
@@ -1464,14 +1640,22 @@ const app = createApp({
             }
         }
 
+        // 與 _logSeq 同理：進出圖表頁夠快時會有兩次 _initCharts 並行，
+        // 先發的慢回應後到就會覆寫 _chartHistory，把後發那次已經載好的歷史蓋掉，
+        // 期間 applyStatus 累積的新點也一起丟失。
+        let _chartSeq = 0;
+
         async function _initCharts() {
+            const seq = ++_chartSeq;
             _destroyCharts();
             chartHistoryMode.value = false;
             // 從後端載入歷史資料
             try {
-                const r = await fetch('/api/history?minutes=30');
+                const r = await apiFetch('/api/history?minutes=30');
+                if (seq !== _chartSeq) return;
                 if (r.ok) {
                     const hist = await r.json();
+                    if (seq !== _chartSeq) return;
                     _chartHistory.timestamps = hist.timestamps || [];
                     _chartHistory.voltage = hist.voltage || [];
                     _chartHistory.totalCurrent = hist.total_current || [];
@@ -1720,6 +1904,21 @@ const app = createApp({
             fetchAppVersion();  // 本程式版本，與設備無關，讀一次即可
             connectWs();
             document.addEventListener('click', _closeIpPicker);
+
+            // 釘住的分頁（?ip=）要自己把設備接起來：伺服器啟動時只會自動連
+            // device.default_ip 那一台，其餘都是被分頁帶起來的。
+            // 已經連著的話 backend.connect() 本身是冪等的，重按不會斷線重連。
+            if (deviceIp) {
+                ipInput.value = deviceIp;
+                fetch(`/api/connect?ip=${encodeURIComponent(deviceIp)}`, { method: 'POST' })
+                    .then(async (r) => {
+                        if (r.ok) return;
+                        const body = await r.json().catch(() => ({}));
+                        // 409＝已達設備數上限，訊息要讓使用者知道該怎麼辦
+                        state.error = body.detail ?? '連線失敗';
+                    })
+                    .catch(() => { state.error = '無法連線到伺服器'; });
+            }
         });
         onUnmounted(() => {
             clearTimeout(wsRetryTimer);
@@ -1731,7 +1930,7 @@ const app = createApp({
         });
 
         return {
-            state, ipInput, wasEverConnected,
+            state, ipInput, wasEverConnected, wsAlive,
             currentPage, sidebarCollapsed, navItems,
             navigate, toggleSidebar,
             theme, toggleTheme,
@@ -1739,6 +1938,7 @@ const app = createApp({
             connecting,
             doConnect, doDisconnect, toggleCh, channelToggling, channelToggleError,
             recentIps, ipPickerOpen, pickRecent, forgetRecent, relTime,
+            deviceIp, MAX_DEVICES, otherRecentIps, openDeviceTab,
             networkInfo, deviceInfo, deviceInfoRefreshing, networkInfoRefreshing,
             refreshDeviceInfo, refreshNetworkInfo,
             webifInfo, webifInfoRefreshing, webifUnavailable, webifHasFaults, refreshWebifInfo,

@@ -14,7 +14,7 @@
 
 ## A. Windows 主機
 
-產物：`dist/caparoc.exe`（有 console，診斷用）、`dist/caparoc-quiet.exe`（無 console，現場交付用）。
+產物：`dist/Caparoc_controller.exe`（有 console，診斷用）、`dist/Caparoc_controller-quiet.exe`（無 console，現場交付用）。
 
 ### A-1. 首次建置環境（每台機器只做一次）
 
@@ -36,22 +36,42 @@ conda env create -f environment.yml
 # 3. 啟用環境
 conda activate caparoc
 
-# 4. ⚠️ 補裝 PyInstaller
-#    environment.yml 把它列在「開發工具（可選）」區塊且是註解掉的，
-#    所以新建的環境不會有它，必須手動裝：
-pip install "pyinstaller>=6.22.2"
-
-# 5. 驗證環境（應輸出 171 passed）
+# 4. 驗證環境（應全部通過；項數會隨測試增加而變動，以實際輸出為準）
 python -m pytest
 ```
 
 ### A-2. 每次打包
 
 ```powershell
+conda activate caparoc
+.\packaging\build.ps1
+```
+
+**這是唯一建議的打包方式。** `build.ps1` 依序完成環境檢查、DLL 路徑前置、
+前端進版檢查、工作區檢查、pytest、`write_build_info.py`、PyInstaller、
+以及產物驗證——底下 A-3 ~ A-6 描述的每一項它都會自動擋下。
+
+參數：
+
+| 參數 | 用途 |
+|------|------|
+| `-SkipTests` | 略過 pytest（只在確定剛跑過時用） |
+| `-Force` | 工作區不乾淨或前端未進版時仍繼續（hash 會帶 `-dirty`） |
+
+<details>
+<summary>手動三步驟（腳本壞掉時的退路，不建議平常使用）</summary>
+
+```powershell
 conda activate caparoc                      # ← 不可省略，理由見下方 A-3
 python packaging/write_build_info.py        # ← 不可省略，理由見下方 A-4
 pyinstaller packaging/caparoc.spec --noconfirm
 ```
+
+⚠️ 手動跑就必須自己記得 A-5 的每一項檢查，以及「build 輸出零
+`Library not found`」這個檢查點——漏掉不會有任何錯誤，只會產出一支
+啟動即崩潰、或顯示錯誤 hash 的 exe。
+
+</details>
 
 **非互動式 shell（CI、腳本）裡 `conda activate` 報 `Run 'conda init'` 時**，
 先掛載 conda 的 PowerShell hook：
@@ -99,6 +119,9 @@ spec 的 `datas` 會收 `src/_build_info.txt`，那是打包產物、不進版�
 
 ### A-5. 打包前的檢查清單
 
+> ✅ 以下每一項 `build.ps1` 都會自動檢查並在不符時中止。
+> 手動打包時才需要自己逐項確認。
+
 - [ ] **動過 `web/templates/` 或 `web/static/` 就一定要進版**（至少 PATCH，改
       `src/version.py` 的 `__version__`）。前端資源的快取鍵是這個字串，不進版
       的話使用者瀏覽器會繼續用舊的 style.css／app.js——症狀是「新功能沒出現」，
@@ -117,7 +140,7 @@ Get-ChildItem dist\*.exe | Select-Object Name, Length, LastWriteTime
   > 若膨脹到 100 MB 以上，代表 spec 的 `excludes` 沒生效，scapy 把
   > matplotlib／numpy／PIL／tkinter 一起拖進來了。
 
-實際啟動一次 `dist\caparoc.exe`（console 版），確認沒有 `ImportError`。
+實際啟動一次 `dist\Caparoc_controller.exe`（console 版），確認沒有 `ImportError`。
 
 > `wpcap.dll` 相關的警告屬正常，可忽略——那是 scapy 的選配相依，
 > 執行期缺少時有退路。
@@ -126,7 +149,7 @@ Get-ChildItem dist\*.exe | Select-Object Name, Length, LastWriteTime
 
 ## B. Linux 主機
 
-產物：`dist/caparoc`、`dist/caparoc-quiet`（ELF 執行檔，無副檔名）。
+產物：`dist/Caparoc_controller`、`dist/Caparoc_controller-quiet`（ELF 執行檔，無副檔名）。
 
 > ⚠️ **本專案目前尚未在 Linux 上實際驗證過。** 下列流程是依現有程式碼推導的，
 > 打包本身可行（spec 全用 `pathlib`／`SPECPATH`，沒有寫死 Windows 路徑或
@@ -186,7 +209,7 @@ ls -lh dist/
 ./dist/caparoc          # 直接執行，確認沒有 ImportError
 ```
 
-> **`caparoc-quiet` 在 Linux 上沒有意義。** spec 裡 `console=False` 是
+> **`Caparoc_controller-quiet` 在 Linux 上沒有意義。** spec 裡 `console=False` 是
 > Windows／macOS 的「雙擊不跳黑視窗」開關；Linux 從終端機執行本來就看得到
 > stdout。兩支產物在 Linux 上行為實質相同，交付時給 `dist/caparoc` 即可。
 

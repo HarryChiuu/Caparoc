@@ -8,9 +8,14 @@ CAPAROC 控制工具 — PyInstaller 打包設定（Phase 5.3）。
     pyinstaller packaging/caparoc.spec --noconfirm
 
 產物：
-    dist/caparoc.exe        （有 console，診斷用）
-    dist/caparoc-quiet.exe  （無 console，現場交付用）
+    dist/Caparoc_controller.exe        （有 console，診斷用）
+    dist/Caparoc_controller-quiet.exe  （無 console，現場交付用）
 兩者共用同一份 Analysis（依賴只分析一次），差別只在 console 開關。
+
+⚠️ **產物名稱是交付給現場的檔名，改了要同步三個地方**：本檔的兩個 `name=`、
+docs/PACKAGING_SOP.md 的驗證步驟、以及現場既有的捷徑。2026-09-09 那次是
+build 完再手動改名，導致 spec/SOP 都寫 `caparoc.exe` 而現場拿到的是
+`Caparoc_controller.exe`——照 SOP 跑不出手上這份產物，驗證步驟也對不上檔名。
 
 ── 為什麼兩者都要出（2026-09-08 決定）─────────────────────────────
 console=True 能看到啟動訊息、連線狀態、未捕捉例外的 traceback——現場
@@ -107,7 +112,7 @@ _EXE_COMMON = dict(
 
 exe_console = EXE(                    # noqa: F821
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='caparoc',
+    name='Caparoc_controller',
     debug=False,
     console=True,      # 診斷用：啟動訊息、連線狀態、未捕捉例外的 traceback
     **_EXE_COMMON,
@@ -115,7 +120,7 @@ exe_console = EXE(                    # noqa: F821
 
 exe_quiet = EXE(                      # noqa: F821
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='caparoc-quiet',
+    name='Caparoc_controller-quiet',
     debug=False,
     console=False,     # 現場交付用：雙擊無黑視窗
     **_EXE_COMMON,

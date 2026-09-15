@@ -321,11 +321,21 @@ class LogManager:
             qh = logging.handlers.QueueHandler(self.gui_queue)
             logger.addHandler(qh)
 
-        # Handler 4 ── Remote（設定 enabled=true 後生效）─────────────────────
+        # Handler 4 ── Remote（🚧 尚未實作）──────────────────────────────────
+        # ⚠️ `enabled: true` **不會**讓 log 推送出去：RemoteHandler.emit() 目前是
+        # 空實作。過去這裡靜靜掛上 handler 就算數，於是使用者填好 url 與 token、
+        # 看著服務正常啟動、log 檔也照常寫入——卻一筆都沒送到遠端，而且沒有任何
+        # 訊息說明原因。與其讓設定看起來有效，不如在啟動時明講。
         remote_cfg = self.config.get('remote', {})
         if remote_cfg.get('enabled', False):
             rh = RemoteHandler(remote_cfg)
             logger.addHandler(rh)
+            logger.warning(
+                'logging.remote.enabled 為 true，但遠端推送尚未實作'
+                '（RemoteHandler.emit() 是空實作），本區塊的設定全部無作用；'
+                'log 仍只寫入本機檔案。',
+                extra={'log_module': 'SYS'},
+            )
 
         # 啟動訊息
         logger.info(

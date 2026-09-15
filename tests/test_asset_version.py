@@ -193,6 +193,33 @@ def test_dev_mode_ignores_stale_build_info_file():
         importlib.reload(_version)
 
 
+def test_readme_does_not_restate_the_version_number():
+    """
+    README 不得自己寫一份版號。
+
+    2026-09-15 的審視發現 README 同一份文件裡有兩個互相矛盾的版號
+    （標頭 v4.16.10、開發里程碑 v4.15.0），而 src/version.py 當時已是 5.3.0——
+    兩個都落後，而且 README 自己聲稱「唯一真相來源：src/version.py」，
+    正是它違反的那一條。
+
+    版號寫在文件裡沒有任何機制保證它會被更新，只會隨時間變成假資訊。
+    要查版號的地方有三個都是活的：src/version.py、Web UI 的系統狀態頁、
+    以及 CHANGELOG 的最新條目。
+
+    註：CHANGELOG 刻意不納入檢查——它**應該**逐條記載版號，那是它的用途。
+    """
+    readme = (_ROOT / "README.md").read_text(encoding="utf-8")
+
+    # 只抓「宣告本程式版本」的寫法：v4.16.10 / v5.3.0 這種獨立的三段式版號。
+    # 依賴套件的版本（fastapi>=0.136.0）、vendor 函式庫版本（Vue 3.5.42）
+    # 不在此列，故要求開頭是 v 且前面不是 >=/== 之類的比較運算子。
+    hits = re.findall(r'(?<![=>~^\w.])v\d+\.\d+\.\d+', readme)
+    assert not hits, (
+        f"README.md 出現寫死的版號 {hits}；版號的唯一真相來源是 src/version.py，"
+        f"README 請改為指向它（見本測試的 docstring）"
+    )
+
+
 def test_version_string_contains_version_and_hash():
     """開發模式下（repo 內）VERSION_STRING 應同時含版號與 hash。"""
     assert _version.__version__ in _version.VERSION_STRING
@@ -209,4 +236,5 @@ if __name__ == "__main__":
     test_frozen_without_build_info_reports_unknown_not_foreign_repo()
     test_dev_mode_ignores_stale_build_info_file()
     test_version_string_contains_version_and_hash()
+    test_readme_does_not_restate_the_version_number()
     print("PASS — 前端資源版號單一真相來源正常")

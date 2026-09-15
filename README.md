@@ -1,8 +1,8 @@
 # CAPAROC 電子設備斷路器系統 控制工具
 
 > **English**: CAPAROC ECB Controller Tool  
-> **版本**: v4.16.10（唯一真相來源：`src/version.py`）  
-> **更新日期**: 2026-09-08
+> **版本**: 見 `src/version.py` 的 `__version__`（唯一真相來源；Web UI 的「系統狀態」頁也會顯示版號與建置 hash）  
+> **更新日期**: 2026-09-15
 > **維護者**: Harry Chiu
 
 CAPAROC 電子斷路器遠端控制程式，基於 EtherNet/IP 協議，支援多模組、多通道電流監控與控制。提供 **Web UI**（瀏覽器操作）與 **CLI** 兩種操作介面。
@@ -82,6 +82,7 @@ q                    # 退出程式
 | `device` | `default_ip` | 啟動時嘗試連線的設備 IP |
 | `web` | `port` | ⚠️ **僅 `python web/app.py` 生效**（見下） |
 | `web` | `ws_push_interval` / `ws_idle_shutdown` | WebSocket 推送間隔／閒置自動關閉秒數 |
+| `web` | `max_devices` | 同時可連線的設備數上限（預設 3），見下方「同時監看多台設備」 |
 | `logging` | `log_level` / `log_dir` | 日誌等級與輸出目錄（相對路徑由 `src/paths.py` 的 `resolve_data_dir()` 解析：開發模式為專案根目錄，打包後為 exe 所在目錄） |
 | `logging` | `retention_days` | 保留最近 N 天，**於 Web 服務啟動時**清除更舊的檔；`0` = 永不清除。CLI 不會觸發清除 |
 | `nominal_current` | `min` / `max` | 額定電流可設定範圍（安培） |
@@ -94,6 +95,26 @@ uvicorn web.app:app --port 8001    # ❌ 完全忽略 web.port，須自行帶 --
 ```
 
 覆寫優先序（僅前者）：`--port N` > 環境變數 `CAPAROC_PORT` > `config.json` 的 `web.port`。
+
+### 🖥️ 同時監看多台設備
+
+**一個伺服器、一個 port，每個瀏覽器分頁釘一台設備**——不需要啟動第二支程式，
+也不需要第二個 port。在網址加上 `?ip=` 即可指定該分頁要看哪一台：
+
+```
+http://localhost:8001/                      # 預設設備（config.json 的 device.default_ip）
+http://localhost:8001/?ip=192.168.2.111     # 釘住這一台
+http://localhost:8001/?ip=192.168.2.112     # 另開一個分頁看另一台
+```
+
+也可以從「連線設定」頁的**同時監看其他設備**區塊，從最近連線清單一鍵開新分頁。
+
+- 分頁之間互不影響，可並排或拖到第二螢幕；各自重整也不會干擾對方。
+- 釘住的分頁（網址有 `?ip=`）左上角會顯示該位址，避免多個視窗長得一樣而搞混。
+- 上限為 `web.max_devices`（預設 3）。**這不是技術限制而是資源考量**：
+  每台設備每秒一次 CIP 讀取，各自佔一個背景執行緒。達到上限時再按連線會回報
+  「請先關閉其中一台的分頁或中斷連線」。
+- 沒帶 `?ip=` 的舊書籤行為完全不變，仍是看預設設備。
 
 ### 🚧 尚未實作的設定
 
@@ -283,7 +304,7 @@ Caparoc5/
 │   ├── templates/index.html      # Vue 3 頁面（7 個功能頁）
 │   └── static/                   # JS / CSS / vendor（離線資源）
 ├── tests/                        # 自動化測試（`python -m pytest`，不需實機）
-│   ├── test_*.py                 # pytest 測試，81 項
+│   ├── test_*.py                 # pytest 測試（項數以實際執行結果為準）
 │   ├── diagnostic_tools.py       # 診斷工具集
 │   ├── check_connection.py       # 連線檢查工具
 │   └── manual/                   # 需實機／需管理員權限的互動式工具，pytest 不收集
@@ -313,7 +334,7 @@ Caparoc5/
 ## 🔄 開發里程碑
 
 > ⚠️ **這不是發布版本列表。** 本專案目前**沒有 git tag**，`src/version.py`
-> 只保存當前版本號（v4.15.0），[CHANGELOG.md](docs/CHANGELOG.md) 則以**日期**分節、
+> 只保存**當前**版本號，[CHANGELOG.md](docs/CHANGELOG.md) 則以**日期**分節、
 > 不帶版本號。因此下表只列出**里程碑與日期**，不替歷史變更編造版本號。
 > 要查某次改動的細節，請直接看 CHANGELOG 的日期條目。
 

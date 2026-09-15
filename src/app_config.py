@@ -70,6 +70,10 @@ DEFAULTS: dict = {
         "ws_push_interval": 1.0,
         # 最後一個前端分頁離線後，多久自動關閉伺服器（秒）。0 = 不自動關閉。
         "ws_idle_shutdown": 10.0,
+        # 同時可連線的設備數上限（一個 port、多個分頁，每個分頁釘一台，見
+        # web/app.py 的「多設備登錄簿」）。上限不是技術限制而是資源考量：
+        # 每台設備每秒一次 CIP 讀取，各自佔一個 asyncio.to_thread 執行緒。
+        "max_devices": 3,
     },
     "logging": {
         "log_level": "INFO",

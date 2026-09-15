@@ -1448,11 +1448,34 @@ code {
     border-top: 1px solid var(--border-soft);
 }
 
+/* 輸入 IP + 開新分頁。與連線表單同一種版型（輸入框吃滿、按鈕固定寬），
+   窄視窗下讓輸入框先換行而不是把按鈕擠扁。 */
+.multi-dev-open {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.multi-dev-open .ip-input {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
 .multi-dev-list {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 10px;
+}
+
+/* 「或從最近連線的設備選一台」——次要路徑的小標，
+   不搶上面輸入框的視覺重量。 */
+.multi-dev-sub {
+    flex: 1 0 100%;
+    margin: 4px 0 0;
+    color: var(--text-dim);
+    font-weight: 400;
 }
 
 /* 每一台一顆按鈕：IP 是主要識別，名稱次要。用 flex 而非表格——

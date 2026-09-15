@@ -1125,7 +1125,24 @@
                                 在新的瀏覽器分頁開啟另一台設備，最多同時連線 {{ MAX_DEVICES }} 台。
                                 每個分頁各看一台，可並排比對或拖到第二螢幕。
                             </p>
+                            <!-- 直接輸入 IP 開新分頁。放在清單**之前**是刻意的：
+                                 第一次要開第二台時那台還沒連過，清單必然是空的，
+                                 只給清單的話使用者會以為功能不存在。 -->
+                            <div class="multi-dev-open">
+                                <input type="text" id="new-device-ip" class="ip-input"
+                                    v-model="newDeviceIp"
+                                    placeholder="輸入另一台設備的 IP，例如 192.168.50.11"
+                                    @keyup.enter="openNewDeviceTab"
+                                    @input="newDeviceError = ''">
+                                <button class="btn" @click="openNewDeviceTab"
+                                    title="在新分頁開啟這個 IP 的設備">
+                                    <ui-icon name="external"></ui-icon>開新分頁
+                                </button>
+                            </div>
+                            <p class="err-msg" v-if="newDeviceError">{{ newDeviceError }}</p>
+
                             <div class="multi-dev-list" v-if="otherRecentIps.length">
+                                <label class="field-label multi-dev-sub">或從最近連線的設備選一台</label>
                                 <button v-for="d in otherRecentIps" :key="d.ip"
                                     class="btn btn-ghost multi-dev-item"
                                     @click="openDeviceTab(d.ip)"
@@ -1135,9 +1152,6 @@
                                     <span class="multi-dev-meta">{{ d.name || '—' }}</span>
                                 </button>
                             </div>
-                            <p class="hint-text" v-else>
-                                最近連線清單中沒有其他設備。先連上一台，之後就能從這裡一鍵開新分頁。
-                            </p>
                         </div>
 
                         <!-- 找不到 IP 時的出路：直接在本頁掃描，不必先跑去「IP 設定」頁。

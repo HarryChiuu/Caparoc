@@ -180,11 +180,15 @@ $($missing | Select-Object -First 5 | ForEach-Object { '  ' + $_.Line })
     # ── 7. 產物驗證 ────────────────────────────────────────────────────────
     Write-Step '7/7 驗證產物'
 
-    $expected = @('Caparoc_controller.exe', 'Caparoc_controller-quiet.exe')
+    # 檔名帶版號（spec 的 BASE_NAME 由 src/version.py 推導），所以這裡也要
+    # 跟著版號組名字——寫死的話每次改版都要回來改這支腳本。
+    $consoleName = "Caparoc_controller_v$version.exe"
+    $quietName   = "Caparoc_controller_v$version-quiet.exe"
+    $expected = @($consoleName, $quietName)
     $distDir = Join-Path $Root 'dist'
     foreach ($name in $expected) {
         $f = Join-Path $distDir $name
-        if (-not (Test-Path $f)) { Fail "找不到產物 $name（spec 的 name= 可能被改過）" }
+        if (-not (Test-Path $f)) { Fail "找不到產物 $name（spec 的 BASE_NAME 可能被改過）" }
         $mb = [math]::Round((Get-Item $f).Length / 1MB, 1)
         # 正常約 21 MB。膨脹到 100 MB 以上代表 spec 的 excludes 沒生效，
         # scapy 把 matplotlib／numpy／PIL／tkinter 一起拖了進來。
@@ -193,8 +197,18 @@ $($missing | Select-Object -First 5 | ForEach-Object { '  ' + $_.Line })
         Write-Ok "$name — $mb MB"
     }
 
+    # 舊版產物提醒。檔名帶版號之後新舊版不再互相覆蓋，好處是不會搞混，
+    # 代價是 dist/ 會越積越多——交付時挑錯檔案的風險換了個形式存在，
+    # 所以這裡主動把「不是這次產出的 exe」列出來。
+    $stale = Get-ChildItem (Join-Path $distDir '*.exe') -ErrorAction SilentlyContinue |
+             Where-Object { $expected -notcontains $_.Name }
+    if ($stale) {
+        Write-Warn2 "dist\ 另有 $($stale.Count) 支舊版 exe，交付前請確認拿的是 v$version："
+        $stale | ForEach-Object { Write-Host "         $($_.Name)" -ForegroundColor DarkGray }
+    }
+
     Write-Host "`n完成。版號 $version，產物在 dist\" -ForegroundColor Green
-    Write-Host "請實際啟動一次 dist\Caparoc_controller.exe（console 版）確認沒有 ImportError。" -ForegroundColor Green
+    Write-Host "請實際啟動一次 dist\$consoleName（console 版）確認沒有 ImportError。" -ForegroundColor Green
     Write-Host "（wpcap.dll 相關警告屬正常，那是 scapy 的選配相依，執行期缺少時有退路。）`n" -ForegroundColor DarkGray
 
 } finally {

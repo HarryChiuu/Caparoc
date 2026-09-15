@@ -7,9 +7,10 @@ CAPAROC 控制工具 — PyInstaller 打包設定（Phase 5.3）。
     python packaging/write_build_info.py        ← 不可省略，理由見下
     pyinstaller packaging/caparoc.spec --noconfirm
 
-產物：
-    dist/Caparoc_controller.exe        （有 console，診斷用）
-    dist/Caparoc_controller-quiet.exe  （無 console，現場交付用）
+產物（檔名帶版號，見下方 BASE_NAME）：
+    dist/Caparoc_controller_v<版號>.exe        （有 console，診斷用）
+    dist/Caparoc_controller_v<版號>-quiet.exe  （無 console，現場交付用）
+    例：5.3.0 → dist/Caparoc_controller_v5.3.0.exe
 兩者共用同一份 Analysis（依賴只分析一次），差別只在 console 開關。
 
 ⚠️ **產物名稱是交付給現場的檔名，改了要同步三個地方**：本檔的兩個 `name=`、
@@ -54,10 +55,27 @@ build **不會失敗**，只在中間吐幾行容易被滑過去的警告：
 它讓 exe 知道自己是哪個 commit 打包的（見 src/version.py）。
 """
 
+import re
 from pathlib import Path
 
 # spec 執行時 __file__ 未定義，PyInstaller 提供 SPECPATH 指向本檔所在目錄
 ROOT = Path(SPECPATH).parent          # noqa: F821  (SPECPATH by PyInstaller)
+
+# ── 產物檔名帶版號 ──────────────────────────────────────────────────
+# 為什麼要帶：dist/ 底下一旦累積多次打包的產物，光看檔名分不出哪支是哪一版，
+# 交付時很容易拿錯——2026-09-15 就發生過現場拿到的 zip 裡裝的是舊版 exe。
+# 檔名帶版號之後，新舊版是兩個不同的檔案，不會互相覆蓋也不會被搞混。
+#
+# 版號用 **正則從原始碼撈**，不 import src/version.py：那支模組在 import 期會
+# 執行 git 查詢（_read_build_hash），在打包情境下既不需要也可能拖慢或失敗。
+# 這裡只要那一個字串。
+_VERSION_SRC = (ROOT / 'src' / 'version.py').read_text(encoding='utf-8')
+_m = re.search(r'^__version__\s*=\s*"([^"]+)"', _VERSION_SRC, re.MULTILINE)
+if not _m:
+    raise SystemExit('無法從 src/version.py 解析 __version__，請確認格式為 __version__ = "x.y.z"')
+APP_VERSION = _m.group(1)
+
+BASE_NAME = f'Caparoc_controller_v{APP_VERSION}'
 
 
 a = Analysis(
@@ -112,7 +130,7 @@ _EXE_COMMON = dict(
 
 exe_console = EXE(                    # noqa: F821
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='Caparoc_controller',
+    name=BASE_NAME,
     debug=False,
     console=True,      # 診斷用：啟動訊息、連線狀態、未捕捉例外的 traceback
     **_EXE_COMMON,
@@ -120,7 +138,7 @@ exe_console = EXE(                    # noqa: F821
 
 exe_quiet = EXE(                      # noqa: F821
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='Caparoc_controller-quiet',
+    name=f'{BASE_NAME}-quiet',
     debug=False,
     console=False,     # 現場交付用：雙擊無黑視窗
     **_EXE_COMMON,

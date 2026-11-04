@@ -31,10 +31,10 @@ _demo_tick: int = 0  # 每秒遞增，用於電流波形模擬
 _demo_hostname: str = "caparoc1"  # demo 下可讀可寫，讓主機名稱 UI 不需實機也能檢視（債 #10）
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from urllib.parse import urlsplit
 
 # ==================== 路徑設定 ====================
 # 這兩個只用於 bootstrap（把 src/ 加進 sys.path），不再用於存取任何檔案。
@@ -332,12 +332,37 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+def _is_cross_site(origin: str | None, host: str | None) -> bool:
+    """
+    這個請求是不是「別的網站」的頁面發起的。
+
+    瀏覽器對 POST／PUT／DELETE 一定會帶 `Origin`，內容是**發起請求的那個頁面**
+    的來源。本程式的網頁就是由同一個伺服器提供，所以正常操作時 `Origin` 的
+    主機與埠必然等於 `Host` 標頭；不相等，代表有人在別的網站（或本機另一個
+    埠）的頁面裡，叫使用者的瀏覽器對這台設備發請求。
+
+    沒有 `Origin` 視為非瀏覽器（curl、腳本、測試），放行——這道防線只針對
+    「使用者的瀏覽器被別人的網頁利用」，不是身分驗證。
+    """
+    if not origin:
+        return False
+    if origin == "null":  # 沙盒 iframe、file:// 頁面
+        return True
+    return urlsplit(origin).netloc.lower() != (host or "").strip().lower()
+
+
+@app.middleware("http")
+async def _reject_cross_site_writes(request, call_next):
+    # 2026-11 之前這裡是 CORSMiddleware(allow_origins=["*"])，等於邀請任何網站
+    # 對本機的控制 API 發請求。網頁與 API 同源，本來就不需要跨站，所以整個拿掉，
+    # 改成直接擋掉跨站的寫入。GET 不擋：它不改變設備狀態，且 WebSocket 升級走 GET。
+    if request.method not in ("GET", "HEAD", "OPTIONS") and _is_cross_site(
+        request.headers.get("origin"), request.headers.get("host")
+    ):
+        return JSONResponse({"detail": "不允許跨站請求"}, status_code=403)
+    return await call_next(request)
+
 
 app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
 

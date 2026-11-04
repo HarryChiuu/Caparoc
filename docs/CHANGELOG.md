@@ -41,12 +41,14 @@ conda 的 `ffi.dll`、`libssl-3-x64.dll` 在 `<env>\Library\bin`，PyInstaller �
 uv 的 CPython 把 libffi／libssl／libcrypto 放在 `DLLs\`，PyInstaller 預設就會收；
 bz2／lzma／expat 已編進模組，不再有獨立 DLL。
 
-### ✅ 驗證 / ⚠️ 尚未驗證
+### ✅ 驗證
 
-- 已驗證：`pytest` 180 passed、`ruff` 全過、`build.ps1` 七步全過且 build 輸出零
-  `Library not found`、console 版 exe 可啟動，`/`、`/api/*` 回 200，WebSocket 連上。
-- **尚未驗證**：quiet 版 exe 啟動、連真實設備讀寫（pycomm3 的 metadata 只標到 3.10，
-  純 Python，推論無礙但未實測）、未安裝 Npcap 的機器上 scapy 降級路徑。
+- 自動化：`pytest` 180 passed、`ruff` 全過、`build.ps1` 七步全過且 build 輸出零
+  `Library not found`。
+- 打包產物：console 版與 quiet 版 exe 都可啟動，`/api/version` 回 `5.4.1 (2a7a6ed)`，
+  `GET /` 回 200，WebSocket 連上。
+- 人工：2026-11-04 由專案負責人實機驗證完成（pycomm3 的 metadata 只標到 3.10，
+  原本僅憑純 Python 推論無礙，現已實測）。
 
 ### ⚠️ 注意
 

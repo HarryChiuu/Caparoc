@@ -2,6 +2,45 @@
 
 ---
 
+## [2026-11-04] 擋掉跨站的寫入請求（移除 CORS `*`）
+
+`src/version.py` 5.4.1 → **5.4.2**（PATCH：修補防護，正常使用方式不受影響）。
+
+### 🔒 問題
+
+伺服器監聽 `0.0.0.0`（區網可連），且沒有任何認證，這是**刻意的**：現場需要區網內
+其他電腦也能看。但 `web/app.py` 另外設了 `CORSMiddleware(allow_origins=["*"])`，
+等於允許**任何網站**的頁面對這個控制 API 發請求。結果是：只要有人在區網內任何一台
+電腦上用瀏覽器打開一個惡意網頁，那個網頁裡的 JavaScript 就能操作斷路器
+（`/api/channel/{id}/off`、`/api/ipconfig/static`、`/api/shutdown` …），**不需要
+對方在區網裡**，只需要使用者的瀏覽器能連到這台機器。
+
+### ✅ 做法
+
+- 移除 CORS middleware。網頁與 API 由同一個伺服器提供，本來就是同源，不需要跨站。
+- 新增 middleware：**非 GET／HEAD／OPTIONS 的請求**，若帶有 `Origin` 而它的主機與埠
+  不等於 `Host` 標頭，回 403。瀏覽器對寫入請求一定會帶 `Origin`，所以別的網站發起
+  的請求會被擋下；`Origin: null`（沙盒 iframe、`file://`）也擋。
+- 沒有 `Origin` 的請求（curl、腳本）放行——這道防線針對「使用者的瀏覽器被別人的
+  網頁利用」，**不是身分驗證**。GET 不擋：它不改變設備狀態，WebSocket 升級也走 GET。
+- 判斷邏輯獨立成 `_is_cross_site()`，新增 `tests/test_cross_site_guard.py`（7 項）。
+
+### 驗證
+
+起一個真的伺服器，對無害的 `/api/disconnect` 送不同的 `Origin`：無 Origin → 200、
+同源 → 200、別的網站 → 403、同主機不同埠 → 403、`null` → 403；GET 回應不再帶
+`Access-Control-Allow-Origin`。`pytest` 187 passed（原 180 + 新增 7）、`ruff` 全過。
+
+### ⚠️ 仍然存在的風險（這次沒處理）
+
+- **區網內任何人只要連得到埠，就能直接操作**，沒有身分驗證。這是已決定的取捨
+  （內部網域、需要區網內都能讀），建議搭配 Windows 防火牆限制來源網段。
+- **DNS rebinding**：攻擊者用自己的網域名稱解析到區網 IP，此時 `Origin` 與 `Host`
+  相同，這道防線攔不住。要擋需要限制允許的 `Host`，但區網內可能用 IP、短名稱或
+  網域全名連入，無法列舉，所以沒做。
+
+---
+
 ## [2026-11-04] 環境管理由 conda 改為 uv，Python 3.12 → 3.13.18
 
 `src/version.py` 5.4.0 → **5.4.1**（PATCH：功能與設定檔格式都沒變，但 exe 內建的

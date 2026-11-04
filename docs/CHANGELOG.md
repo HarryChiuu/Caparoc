@@ -2,6 +2,59 @@
 
 ---
 
+## [2026-11-04] 環境管理由 conda 改為 uv，Python 3.12 → 3.13.18
+
+`src/version.py` 5.4.0 → **5.4.1**（PATCH：功能與設定檔格式都沒變，但 exe 內建的
+Python 與全部相依套件版本都換了，現場需要能從檔名分辨新舊）。
+
+### 🔧 做了什麼
+
+- 環境由 conda（`environment.yml`）改為 uv：新增 `pyproject.toml`、`uv.lock`、
+  `.python-version`，刪除 `environment.yml`。套件版本由 `uv.lock` 鎖定，新機器只要
+  `uv sync`，Python 本體由 uv 依 `.python-version` 自動下載。
+- `requirements.txt` 改為由 `uv.lock` 自動產生，只給無法安裝 uv 的機器備用。
+- `packaging/build.ps1` 移除 conda 檢查與 `Library\bin` 前置，改為
+  `uv sync --locked` + `uv run`，並在建置前確認 libffi／libssl／libcrypto 在 Python 的
+  `DLLs` 資料夾。`ruff.toml` 的 `target-version` 改為 `py313`。
+- `web/app.py` 直接 `from pydantic import BaseModel`，但舊清單沒有宣告它（靠 fastapi
+  間接帶入），現在列為直接依賴。
+
+### 📦 版本變動（舊 conda 環境 → uv）
+
+| 項目 | 舊 | 新 |
+|---|---|---|
+| Python | 3.12.16 | 3.13.18 |
+| fastapi | 0.141.1 | 0.162.0 |
+| starlette | 1.6.0 | 1.10.0 |
+| pydantic | 2.13.5 | 2.14.2 |
+| uvicorn | 0.52.4 | 0.54.0 |
+| websockets | 17.1 | 17.4 |
+| scapy | 2.7.0 | 2.8.0 |
+| pyinstaller | 6.22.2 | 6.22.3 |
+
+pycomm3 維持 1.2.16。
+
+### 為什麼 PyInstaller 的 DLL 問題不再出現
+
+conda 的 `ffi.dll`、`libssl-3-x64.dll` 在 `<env>\Library\bin`，PyInstaller 預設找不到，
+漏掉 PATH 設定時 build 不失敗、exe 啟動才 `ImportError`（2026-09-08 的事故）。
+uv 的 CPython 把 libffi／libssl／libcrypto 放在 `DLLs\`，PyInstaller 預設就會收；
+bz2／lzma／expat 已編進模組，不再有獨立 DLL。
+
+### ✅ 驗證 / ⚠️ 尚未驗證
+
+- 已驗證：`pytest` 180 passed、`ruff` 全過、`build.ps1` 七步全過且 build 輸出零
+  `Library not found`、console 版 exe 可啟動，`/`、`/api/*` 回 200，WebSocket 連上。
+- **尚未驗證**：quiet 版 exe 啟動、連真實設備讀寫（pycomm3 的 metadata 只標到 3.10，
+  純 Python，推論無礙但未實測）、未安裝 Npcap 的機器上 scapy 降級路徑。
+
+### ⚠️ 注意
+
+檔名帶版號，所以 5.4.0 → 5.4.1 之後新舊 exe 不會互相覆蓋。5.4.0 的 exe 若是 conda 版，
+要保留對照需另存，之後的打包不會動到它。
+
+---
+
 ## [2026-09-15] 連線設定頁可直接輸入 IP 開新分頁
 
 `src/version.py` 5.3.0 → **5.4.0**（MINOR：新增功能，且向後相容）。

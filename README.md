@@ -36,7 +36,7 @@ cd c:\Users\harry\Project\Caparoc5
 
 # 建議：Web UI（瀏覽器操作）
 python web/app.py
-# 開啟瀏覽器 → http://localhost:8000
+# 開啟瀏覽器 → http://localhost:8001
 
 # 或：CLI
 python src/caparoc_controller.py

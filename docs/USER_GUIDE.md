@@ -39,11 +39,10 @@ CAPAROC 控制器是基於 EtherNet/IP 協議的斷路器模組管理程式，�
 ### 1. 環境準備
 
 ```bash
-# 啟動 Conda 環境（environment.yml 建立的環境即為 caparoc）
-conda activate caparoc
+# 建立環境（需先安裝 uv：winget install --id=astral-sh.uv -e）
+uv sync
 
-# 確認已安裝依賴
-pip install pycomm3>=1.2.14
+# 之後所有指令都以 uv run 開頭，例如：uv run pytest
 ```
 
 ### 2. 啟動程式

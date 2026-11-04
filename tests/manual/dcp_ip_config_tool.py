@@ -13,8 +13,7 @@ PROFINET DCP IP 設定工具
 
 ⚠️  須以「管理員身份」執行（scapy 需要 raw socket）：
     在管理員 PowerShell 中：
-        conda activate sv
-        python tests/manual/dcp_ip_config_tool.py
+        uv run python tests/manual/dcp_ip_config_tool.py
 """
 
 import sys
@@ -41,7 +40,7 @@ def _check_requirements() -> bool:
     try:
         import scapy.all  # noqa: F401
     except ImportError:
-        print("❌ scapy 未安裝，請執行：conda run -n sv pip install scapy")
+        print("❌ scapy 未安裝，請執行：uv add scapy")
         return False
     return True
 

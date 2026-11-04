@@ -1,63 +1,74 @@
-# Caparoc_breaker_control - Python Dependencies
-# CAPAROC 電子斷路器遠端控制程式所需套件
-# 實際環境: Python 3.12, conda env caparoc
-#
-# 註：本專案的專屬環境是 caparoc（見 environment.yml）。開發機另有一個與其他
-#     專案共用的 sv 環境，裝有 torch／ultralytics／opencv／playwright／
-#     matplotlib／pandas 等本專案完全不使用的套件，不要拿它來打包。
-#     本檔只列本專案真正 import 得到的東西——打包與新機部署請以此為準。
-
-# ============================================
-# 核心依賴 (必須安裝)
-# ============================================
-pycomm3>=1.2.14          # EtherNet/IP 和 CIP 通訊協議
-
-# ============================================
-# Web UI 依賴 (Phase 4.0)
-# ============================================
-fastapi>=0.136.0         # Web 框架
-uvicorn[standard]>=0.47.0   # ASGI 伺服器
-websockets>=14.0          # /ws 端點的實際 WebSocket 實作（uvicorn 執行期需要，
-#                         # 程式碼不直接 import，故顯式列出避免被誤刪）
-requests>=2.32.0          # 設備原廠 Web 介面 HTTP JSON API（/webif/systeminfo, /webif/processdata）
-#
-# 已於 2026-09-05 移除（全案 grep 確認沒有任何使用處）：
-#   jinja2           —— 沒有用 Jinja2Templates；index.html 是 web/app.py:299 直接
-#                       read_text() 讀進來再自行做字串取代，不經模板引擎
-#   python-multipart —— 沒有任何 Form() / UploadFile 端點，全部 API 走 JSON
-
-# ============================================
-# 選配依賴 (缺少時自動降級，不影響主要功能)
-# ============================================
-psutil>=5.9.0            # 網卡真實遮罩，供 get_broadcast_addresses() 正確涵蓋非 /24 網段
-#                         # 缺少時退回 /24 推測（原行為），受限廣播 255.255.255.255 仍為保底
-scapy>=2.7.0             # list_interfaces() 網卡列舉、PROFINET DCP 寫入設備 IP、
-#                         # 新裝置 DHCP 救援（src/caparoc_ip_config.py、src/caparoc_ip_core.py）
-#                         # 缺少時各呼叫點皆有 try/except ImportError 退路
-#                         # ⚠️ Windows 上 Layer 2 raw frame 另需獨立安裝 Npcap 驅動
-#                         # ⚠️ PyInstaller 打包時務必加 excludes，否則連帶收入
-#                         #    matplotlib/numpy/PIL/tkinter，體積由 21 MB 膨脹到 103 MB
-
-# ============================================
-# 測試 (執行 `python -m pytest` 需要)
-# ============================================
-pytest>=7.4.0            # 單元測試框架
-
-# ============================================
-# 開發工具
-# ============================================
-# ⚠️ ruff 不是「可選」——ruff.toml 是進版控的專案設定，CI 與打包前檢查都會跑它。
-#    2026-09-15 發現它被註解掉，導致照 SOP 建的新環境跑不了 `ruff check`，
-#    這層安全網在新機器上等於不存在（而 ruff.toml 檔頭記載的那次事故
-#    ——`return false` 小寫導致所有錯誤路徑變成 HTTP 500——正是它一秒可攔的）。
-ruff>=0.16.0              # 靜態檢查（設定見專案根目錄 ruff.toml）
-#                         #   python -m ruff check .        檢查
-#                         #   python -m ruff check . --fix  自動修正
-# pytest-cov>=4.1.0       # 測試覆蓋率
-pyinstaller>=6.22.2       # 打包 Windows exe（Phase 5.3）——已實際安裝於 caparoc 環境
-#                         # ⚠️ 必須先 conda activate caparoc 再執行，否則漏收 ffi.dll，
-#                         #    build 全綠但 exe 一啟動就 ImportError: _ctypes
-# ipython>=8.12.0         # 增強型互動式 Python shell
-#
-# 註：不使用 black／formatter——既有程式碼風格一致，全檔重排會淹沒 git blame。
-#     flake8 由 ruff 取代（同樣的 pyflakes 規則，速度快兩個數量級且設定集中）。
+# 自動產生，請勿手改——相依套件請改 pyproject.toml，再執行：
+#   uv export --no-dev --no-hashes --no-emit-project -o requirements.txt
+# 這份只給「無法安裝 uv」的機器備用（python -m venv + pip install -r）。
+# 一般流程請用 uv sync。
+annotated-doc==0.0.5
+    # via fastapi
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via
+    #   starlette
+    #   watchfiles
+certifi==2026.10.23
+    # via requests
+charset-normalizer==3.5.2
+    # via requests
+click==8.5.0
+    # via uvicorn
+fastapi==0.162.0
+    # via caparoc5
+h11==0.16.0
+    # via uvicorn
+httptools==0.9.0
+    # via uvicorn
+idna==3.20
+    # via
+    #   anyio
+    #   requests
+opentelemetry-api==1.45.2
+    # via fastapi
+psutil==7.2.2
+    # via caparoc5
+pycomm3==1.2.16
+    # via caparoc5
+pydantic==2.14.2
+    # via
+    #   caparoc5
+    #   fastapi
+pydantic-core==2.50.2
+    # via pydantic
+python-dotenv==1.2.4
+    # via uvicorn
+pyyaml==6.0.3
+    # via uvicorn
+requests==2.34.2
+    # via caparoc5
+scapy==2.8.0
+    # via caparoc5
+starlette==1.10.0
+    # via fastapi
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   fastapi
+    #   opentelemetry-api
+    #   pydantic
+    #   pydantic-core
+    #   typing-inspection
+typing-inspection==0.4.4
+    # via
+    #   fastapi
+    #   pydantic
+urllib3==2.8.0
+    # via requests
+uvicorn==0.54.0
+    # via caparoc5
+uvloop==0.23.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
+    # via uvicorn
+watchfiles==1.3.0
+    # via uvicorn
+websockets==17.4
+    # via
+    #   caparoc5
+    #   uvicorn

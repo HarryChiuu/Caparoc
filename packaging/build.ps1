@@ -6,8 +6,8 @@
     打包本身只有三個步驟，但**每一步漏掉都不會讓 build 失敗**，
     而是產出一支看起來正常、實際壞掉或說謊的 exe：
 
-      · 沒有把 conda 的 Library\bin 放進 PATH
-        → ffi.dll／libssl-3-x64.dll 不會被收，build 只吐幾行警告，
+      · 用錯 Python（不是專案 .venv 裡的那一個）
+        → 套件版本與 uv.lock 不一致，或 DLL 沒被收進去，build 只吐幾行警告，
           exe 一啟動就 ImportError: DLL load failed while importing _ssl
       · 沒有先跑 write_build_info.py
         → PyInstaller 因找不到 src/_build_info.txt 直接失敗（這個至少會響）
@@ -27,7 +27,6 @@
     工作區不乾淨或前端未進版時仍繼續（hash 會帶 -dirty）。
 
 .EXAMPLE
-    conda activate caparoc
     .\packaging\build.ps1
 
 .EXAMPLE
@@ -53,43 +52,43 @@ Push-Location $Root
 try {
 
     # ── 1. 環境檢查 ────────────────────────────────────────────────────────
-    Write-Step '1/7 檢查 conda 環境'
+    Write-Step '1/7 檢查 uv 環境'
 
-    # $CONDA_PREFIX 是判斷「環境有沒有啟用」最直接的依據；沒有它就無從
-    # 推導 Library\bin 的位置，而那正是 DLL 缺漏的根因。
-    if (-not $env:CONDA_PREFIX) {
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         Fail @'
-未偵測到已啟用的 conda 環境（$env:CONDA_PREFIX 是空的）。
-
-請先執行：
-    conda activate caparoc
-
-非互動式 shell 報 "Run 'conda init'" 時，先掛上 hook：
-    & "$env:USERPROFILE\anaconda3\shell\condabin\conda-hook.ps1"
-    conda activate caparoc
+找不到 uv。請先安裝（裝完要重開終端機）：
+    winget install --id=astral-sh.uv -e
 '@
     }
 
-    $envName = Split-Path -Leaf $env:CONDA_PREFIX
-    if ($envName -ne 'caparoc') {
-        # 硬擋而非只是警告：sv 那類共用環境沒有 PyInstaller，而且裝了一堆
-        # 本專案用不到的東西（torch／opencv），拿它打包不會得到預期的產物。
-        Fail "目前啟用的是 '$envName' 環境，請改用 caparoc：conda activate caparoc"
+    # 殘留的 VIRTUAL_ENV／CONDA_PREFIX 會讓 uv 噴警告，也容易讓人誤以為在用別的環境。
+    # uv run 一律使用專案的 .venv，這裡只是清掉雜訊。
+    Remove-Item Env:VIRTUAL_ENV -ErrorAction SilentlyContinue
+    Remove-Item Env:CONDA_PREFIX -ErrorAction SilentlyContinue
+
+    # --locked：uv.lock 與 pyproject.toml 不一致就失敗，而不是悄悄改 lock。
+    # 打包用的版本必須就是 lock 裡測過的那一組。
+    uv sync --locked
+    if ($LASTEXITCODE -ne 0) { Fail 'uv sync --locked 失敗：uv.lock 可能過期，請先跑 uv lock 並提交' }
+
+    $pyVersion = (uv run python -c "import sys; print(sys.version.split()[0])").Trim()
+    $pyExe     = (uv run python -c "import sys; print(sys.executable)").Trim()
+    if ($pyExe -notlike "$Root*") { Fail "Python 不在專案 .venv 內：$pyExe" }
+    Write-Ok "Python $pyVersion（$pyExe）"
+
+    # ── 2. DLL 檢查 ────────────────────────────────────────────────────────
+    Write-Step '2/7 檢查 DLL'
+
+    # uv 的 CPython 把 libffi／libssl／libcrypto 放在 DLLs 資料夾，PyInstaller
+    # 預設找得到，不再需要 conda 時代的 Library\bin。這裡只確認它們真的在，
+    # 缺了就提早失敗，而不是等 exe 啟動才 ImportError。
+    $base = (uv run python -c "import sys; print(sys.base_prefix)").Trim()
+    foreach ($pat in 'libffi*.dll', 'libssl*.dll', 'libcrypto*.dll') {
+        if (-not (Get-ChildItem (Join-Path $base 'DLLs') -Filter $pat -ErrorAction SilentlyContinue)) {
+            Fail "$base\DLLs 找不到 $pat，Python 安裝可能不完整"
+        }
     }
-    Write-Ok "conda 環境：$envName（$env:CONDA_PREFIX）"
-
-    # ── 2. PATH 前置 Library\bin ───────────────────────────────────────────
-    Write-Step '2/7 設定 DLL 搜尋路徑'
-
-    $libBin = Join-Path $env:CONDA_PREFIX 'Library\bin'
-    if (-not (Test-Path $libBin)) { Fail "找不到 $libBin，conda 環境可能不完整" }
-
-    # 由 CONDA_PREFIX 推導而非寫死路徑：換一台機器、換一個 anaconda 安裝位置
-    # 都不必改這支腳本（SOP 文件裡那串寫死的路徑正是只在原作者機器上有效）。
-    if ($env:Path -notlike "*$libBin*") {
-        $env:Path = "$libBin;" + $env:Path
-    }
-    Write-Ok "已前置 $libBin"
+    Write-Ok "libffi／libssl／libcrypto 皆在 $base\DLLs"
 
     # ── 3. 前端進版檢查 ────────────────────────────────────────────────────
     Write-Step '3/7 檢查前端改動是否已進版'
@@ -138,7 +137,7 @@ style.css／app.js——症狀是「新功能沒出現」，而且沒有錯誤�
     if ($SkipTests) {
         Write-Warn2 '已略過（-SkipTests）'
     } else {
-        python -m pytest -q
+        uv run pytest -q
         if ($LASTEXITCODE -ne 0) { Fail 'pytest 未通過，中止打包' }
         Write-Ok '測試通過'
     }
@@ -146,7 +145,7 @@ style.css／app.js——症狀是「新功能沒出現」，而且沒有錯誤�
     # ── 6. 打包 ────────────────────────────────────────────────────────────
     Write-Step '6/7 建置'
 
-    python (Join-Path $PSScriptRoot 'write_build_info.py')
+    uv run python (Join-Path $PSScriptRoot 'write_build_info.py')
     if ($LASTEXITCODE -ne 0) { Fail 'write_build_info.py 失敗' }
     Write-Ok '已寫入 src/_build_info.txt'
 
@@ -160,7 +159,7 @@ style.css／app.js——症狀是「新功能沒出現」，而且沒有錯誤�
     # 於是即使 build 成功也會噴滿紅字、$? 變成 $false，整支腳本被 $ErrorActionPreference
     # = 'Stop' 中斷——**build 其實是好的，腳本卻報失敗**。
     # 改用 cmd 層級的重導向：輸出直接進檔案，PowerShell 不碰 stderr 串流。
-    cmd /c "python -m PyInstaller `"$Spec`" --noconfirm > `"$logPath`" 2>&1"
+    cmd /c "uv run pyinstaller `"$Spec`" --noconfirm > `"$logPath`" 2>&1"
     $buildExit = $LASTEXITCODE
     Get-Content $logPath -Tail 15
     if ($buildExit -ne 0) { Fail "PyInstaller 失敗（exit $buildExit），完整輸出：$logPath" }

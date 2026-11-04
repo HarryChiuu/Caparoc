@@ -13,7 +13,7 @@
 # 本專案沒有 formatter，也刻意不導入（既有程式碼風格一致，全檔重排會淹沒 git blame）。
 # 因此不啟用 E1/E2/E3/E5（縮排、空白、行長）與 I（import 排序）。
 
-target-version = "py312"
+target-version = "py313"
 line-length = 120
 
 exclude = [

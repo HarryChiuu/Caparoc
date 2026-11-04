@@ -19,35 +19,41 @@
 ### A-1. 首次建置環境（每台機器只做一次）
 
 **前置需求**
-- Anaconda 或 Miniconda
+- uv（Python 由 uv 自動下載，不需要先裝 Python 或 conda）
 - Git
 - Npcap（**選配**）—— 只有需要網卡列舉、PROFINET DCP 寫入設備 IP、新裝置 DHCP
   救援這些 Layer 2 功能時才要裝。缺少時各呼叫點都有 `try/except ImportError`
   退路，主功能不受影響。從 https://npcap.com 安裝。
 
 ```powershell
-# 1. 取得原始碼
+# 1. 安裝 uv（裝完要重開終端機）
+winget install --id=astral-sh.uv -e
+
+# 2. 取得原始碼
 git clone <repo-url> Caparoc5
 cd Caparoc5
 
-# 2. 建立專屬環境（環境名為 caparoc，定義見 environment.yml）
-conda env create -f environment.yml
-
-# 3. 啟用環境
-conda activate caparoc
+# 3. 建立環境：下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝（含 pyinstaller）
+uv sync
 
 # 4. 驗證環境（應全部通過；項數會隨測試增加而變動，以實際輸出為準）
-python -m pytest
+uv run pytest
+```
+
+不能安裝 uv 的機器：安裝 Python 3.13 後，用 `uv export` 產生的 `requirements.txt` 建 venv：
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
 ```
 
 ### A-2. 每次打包
 
 ```powershell
-conda activate caparoc
 .\packaging\build.ps1
 ```
 
-**這是唯一建議的打包方式。** `build.ps1` 依序完成環境檢查、DLL 路徑前置、
+**這是唯一建議的打包方式。** `build.ps1` 依序完成環境檢查（`uv sync --locked`）、DLL 檢查、
 前端進版檢查、工作區檢查、pytest、`write_build_info.py`、PyInstaller、
 以及產物驗證——底下 A-3 ~ A-6 描述的每一項它都會自動擋下。
 
@@ -62,9 +68,9 @@ conda activate caparoc
 <summary>手動三步驟（腳本壞掉時的退路，不建議平常使用）</summary>
 
 ```powershell
-conda activate caparoc                      # ← 不可省略，理由見下方 A-3
-python packaging/write_build_info.py        # ← 不可省略，理由見下方 A-4
-pyinstaller packaging/caparoc.spec --noconfirm
+uv sync --locked                            # ← 確保套件與 uv.lock 一致
+uv run python packaging/write_build_info.py # ← 不可省略，理由見下方 A-4
+uv run pyinstaller packaging/caparoc.spec --noconfirm
 ```
 
 ⚠️ 手動跑就必須自己記得 A-5 的每一項檢查，以及「build 輸出零
@@ -73,43 +79,21 @@ pyinstaller packaging/caparoc.spec --noconfirm
 
 </details>
 
-**非互動式 shell（CI、腳本）裡 `conda activate` 報 `Run 'conda init'` 時**，
-先掛載 conda 的 PowerShell hook：
+### A-3. 🔴 一定要用專案 `.venv` 的 Python（`uv run`）
 
-```powershell
-& "$env:USERPROFILE\anaconda3\shell\condabin\conda-hook.ps1"
-conda activate caparoc
-```
+`_ctypes` / `_ssl` 依賴的 libffi、libssl-3-x64、libcrypto-3-x64，uv 的 CPython
+放在 `<python>\DLLs`，PyInstaller 預設就找得到；bz2／lzma／expat 已編進模組，
+不再有獨立 DLL。**不需要任何 PATH 設定**，也不需要啟用環境，一律 `uv run` 即可。
 
-### A-3. 🔴 為什麼一定要先 `conda activate caparoc`
+> conda 時代這些 DLL 在 `<env>\Library\bin`，漏掉 PATH 就會被漏收（build 不失敗、
+> exe 啟動即 `ImportError: DLL load failed while importing _ssl`，2026-09-08 事故）。
+> 改用 uv 後此問題預期不再發生，**但需以實際打包的 exe 驗證**（見 A-6）。
 
-未啟用環境就打包，`_ctypes` / `_ssl` / `_bz2` / `pyexpat` 依賴的
-**ffi.dll、libssl-3-x64.dll、libbz2.dll、libexpat.dll、liblzma.dll** 不會被收進去
-——它們在 `<env>\Library\bin`，不在 `<env>\DLLs`。
+✅ **檢查點**（仍然保留）：build 輸出**完全沒有** `Library not found` 才算成功。
+`build.ps1` 會自動檢查，出現就中止。
 
-build **不會失敗**，只吐幾行容易滑過去的警告：
-
-```
-WARNING: Library not found: could not resolve 'ffi.dll', ...
-```
-
-然後 exe 一啟動就死：
-
-```
-ImportError: DLL load failed while importing _ssl: 找不到指定的程序。
-```
-
-✅ **檢查點**：build 輸出**完全沒有** `Library not found` 才算成功。
-
-⚠️ **Git Bash 的 `export PATH` 沒用**——Windows 解析 DLL 不吃 Git Bash 的路徑轉換。
-要用 PowerShell 的 `conda activate`，真的不行才退而求其次手動加路徑：
-
-```powershell
-$env:Path = "<env>\Library\bin;<env>\Scripts;<env>;" + $env:Path
-```
-
-另外**不要拿 `sv` 環境打包**。它是開發機上與其他專案共用的環境，裝有
-torch／ultralytics／opencv 等本專案完全不用的套件，而且沒有 PyInstaller。
+不要拿其他專案的 Python 或共用環境打包——它們不是依 `uv.lock` 建的，
+套件版本與測試過的不一致。
 
 ### A-4. 🔴 為什麼要先跑 `write_build_info.py`
 
@@ -128,7 +112,7 @@ spec 的 `datas` 會收 `src/_build_info.txt`，那是打包產物、不進版�
       沒有錯誤訊息也沒有 log。
 - [ ] `git status` 乾淨。工作區有未提交變更時 hash 會被標成 `-dirty`，
       現場回報問題時會拿著這個 hash 卻 checkout 不出對應的程式碼。
-- [ ] `python -m pytest` 通過。
+- [ ] `uv run pytest` 通過。
 
 ### A-6. 產物驗證
 
@@ -157,7 +141,7 @@ Get-ChildItem dist\*.exe | Select-Object Name, Length, LastWriteTime
 
 ### B-1. 首次建置環境
 
-**前置需求**：Miniconda（或 venv）、Git、`libpcap`（scapy 需要，對應 Windows 的 Npcap）
+**前置需求**：uv、Git、`libpcap`（scapy 需要，對應 Windows 的 Npcap）
 
 ```bash
 # 1. 取得原始碼
@@ -170,21 +154,20 @@ sudo apt install -y git libpcap0.8 net-tools
 #   libpcap0.8 —— scapy 的 Layer 2 功能需要
 #   net-tools  —— 提供 arp 指令；很多新版發行版預設不裝（見 B-4）
 
-# 3. 建立環境
-conda env create -f environment.yml
-conda activate caparoc
+# 3. 安裝 uv（若尚未安裝）
+curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# 4. ⚠️ 補裝 PyInstaller（理由同 Windows：environment.yml 裡是註解掉的）
-pip install "pyinstaller>=6.22.2"
+# 4. 建立環境：下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝（含 pyinstaller）
+uv sync
 
 # 5. 驗證環境
-python -m pytest
+uv run pytest
 ```
 
-沒有 conda 的話用 venv 也可以：
+不能安裝 uv 的話用 venv 也可以（`requirements.txt` 由 `uv export` 產生）：
 
 ```bash
-python3.12 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 pip install "pyinstaller>=6.22.2"
@@ -193,14 +176,13 @@ pip install "pyinstaller>=6.22.2"
 ### B-2. 每次打包
 
 ```bash
-conda activate caparoc
-python packaging/write_build_info.py
-pyinstaller packaging/caparoc.spec --noconfirm
+uv sync --locked
+uv run python packaging/write_build_info.py
+uv run pyinstaller packaging/caparoc.spec --noconfirm
 ```
 
 指令與 Windows 完全相同，只有 shell 換成 bash。
-同樣建議在**已啟用的環境**裡打包——Linux 上 PyInstaller 通常能自動抓到
-`.so`，但啟用環境才能確保抓的是 conda env 裡的版本而非系統 Python 的。
+一律用 `uv run`，確保抓的是專案 `.venv` 裡的 `.so`，而非系統 Python 的。
 
 ### B-3. 產物驗證
 

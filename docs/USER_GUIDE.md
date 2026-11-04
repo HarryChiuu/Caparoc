@@ -57,7 +57,7 @@ cd c:\Users\harry\Project\Caparoc5
 python web/app.py
 
 # 或手動開啟瀏覽器
-http://localhost:8000
+http://localhost:8001
 ```
 
 **啟動後會自動連線設備**，聯線成功後即可操作各頁面功能。
@@ -929,7 +929,7 @@ python web/app.py
 執行後會自動進行以下流程：
 
 ```
-1. 🖥️  啟動 FastAPI 伺服器 (Port 8000)
+1. 🖥️  啟動 FastAPI 伺服器 (Port 8001)
    ↓
 2. 🔌 自動連線設備 (讀取 config/device_config.json 的 IP)
    ↓
@@ -938,11 +938,11 @@ python web/app.py
 
 **終端機輸出範例**：
 ```
-[CAPAROC] 伺服器啟動中... 開啟 http://localhost:8000
+[CAPAROC] 伺服器啟動中... 開啟 http://localhost:8001
 INFO:     Started server process [12345]
 ✅ CIP 連線已建立 (WEB UI 應顯示 'connected')
 INFO:     Application startup complete.
-INFO:     Uvicorn running on http://0.0.0.0:8000
+INFO:     Uvicorn running on http://0.0.0.0:8001
 ```
 
 > ⚠️ **注意**：終端機視窗必須保持開啟，關閉終端機等同於關閉伺服器。
@@ -954,7 +954,7 @@ INFO:     Uvicorn running on http://0.0.0.0:8000
 伺服器仍在執行，直接在瀏覽器網址列輸入：
 
 ```
-http://localhost:8000
+http://localhost:8001
 ```
 
 即可重新連回頁面，不需要重新執行程式。

@@ -3,9 +3,12 @@
 CAPAROC 控制工具 — PyInstaller 打包設定（Phase 5.3）。
 
 ── 用法 ────────────────────────────────────────────────────────────
-    conda activate caparoc                      ← 不可省略，理由見下
-    python packaging/write_build_info.py        ← 不可省略，理由見下
-    pyinstaller packaging/caparoc.spec --noconfirm
+    .\\packaging\\build.ps1                      ← 建議：一鍵完成下面三步與檢查
+
+    # 手動的話（一律用 uv run，確保用到專案 .venv）：
+    uv sync --locked
+    uv run python packaging/write_build_info.py   ← 不可省略，理由見下
+    uv run pyinstaller packaging/caparoc.spec --noconfirm
 
 產物（檔名帶版號，見下方 BASE_NAME）：
     dist/Caparoc_controller_v<版號>.exe        （有 console，診斷用）
@@ -27,27 +30,19 @@ threading.excepthook 兩者都導進 log 檔）——這件事沒做完前不該
 無 console 版本，否則等於把診斷能力直接關掉。
 兩個版本行為完全相同，只差看不看得到那個黑視窗，各自需要時對應著用。
 
-── 🔴 為什麼一定要先 conda activate caparoc ────────────────────────
-未啟用環境時打包，`_ctypes` / `_ssl` / `_bz2` / `pyexpat` 依賴的
-**ffi.dll、libssl-3-x64.dll、libbz2.dll、libexpat.dll、liblzma.dll**
-不會被收進去——它們在 <env>\\Library\\bin，不在 <env>\\DLLs。
+── 🔴 一定要用專案 .venv 的 Python 打包（uv run）─────────────────
+`_ctypes` / `_ssl` 依賴的 libffi、libssl-3-x64、libcrypto-3-x64 這幾個 DLL，
+uv 的 CPython 放在 <python>\\DLLs，PyInstaller 預設就找得到；bz2／lzma／expat
+已編進模組，不再有獨立 DLL。所以不需要任何 PATH 設定。
 
-build **不會失敗**，只在中間吐幾行容易被滑過去的警告：
+（conda 時代這些 DLL 在 <env>\\Library\\bin，漏掉 PATH 就會被漏收，build 不失敗
+但 exe 啟動即 ImportError。2026-09-08 的事故，2026-11 改用 uv 後不再適用。）
 
-    WARNING: Library not found: could not resolve 'ffi.dll', ...
-
-然後 exe 一啟動就死：
+仍然保留的檢查點：build 輸出**完全沒有** "Library not found" 才算成功；
+packaging/build.ps1 會自動檢查，出現就中止。
+若出現，代表某個 DLL 沒被收進去，exe 啟動時會報：
 
     ImportError: DLL load failed while importing _ssl: 找不到指定的程序。
-
-✅ **檢查點**：build 輸出**完全沒有** "Library not found" 才算成功。
-   2026-09-08 實測：未啟用環境 → 4 行警告、exe 啟動即 ImportError；
-   啟用後同一份 spec → 零警告、exe 正常。
-
-⚠️ **Git Bash 的 `export PATH` 沒用**：Windows 解析 DLL 不吃 Git Bash 的
-路徑轉換。要用 PowerShell（或真的 `conda activate`）：
-
-    $env:Path = "<env>\\Library\\bin;<env>\\Scripts;<env>;" + $env:Path
 
 ── 🔴 為什麼要先跑 write_build_info.py ─────────────────────────────
 下面的 datas 會收 `src/_build_info.txt`。那個檔案是打包產物、不進版控，

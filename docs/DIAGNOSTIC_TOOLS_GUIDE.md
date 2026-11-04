@@ -80,11 +80,11 @@ tests/diagnostic_tools.py (診斷工具)
 診斷工具與主程式使用相同的依賴：
 
 ```bash
-# 確認 Conda 環境
-conda activate caparoc
+# 確認環境（uv sync 會依 uv.lock 安裝）
+uv sync
 
 # 確認已安裝 pycomm3
-pip list | grep pycomm3
+uv pip list | grep pycomm3
 # pycomm3    1.2.14
 ```
 

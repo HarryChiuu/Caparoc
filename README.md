@@ -14,17 +14,17 @@ CAPAROC 電子斷路器遠端控制程式，基於 EtherNet/IP 協議，支援�
 ### 1. 環境準備
 
 ```bash
-# 啟動 Conda 環境（environment.yml 建立的環境即為 caparoc）
-conda activate caparoc
+# 安裝 uv（只需一次；裝完要重開終端機）
+winget install --id=astral-sh.uv -e
 
-# 安裝依賴
-pip install -r requirements.txt
+# 建立環境：自動下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝全部套件
+uv sync
 
-# 驗證環境可用（應輸出 81 passed，不需連接設備）
-python -m pytest
+# 驗證環境可用（不需連接設備）
+uv run pytest
 ```
 
-> ⚠️ **一定要先 `conda activate`。** 直接用系統 Python 執行 `python -m pytest` 會
+> ⚠️ **一律用 `uv run` 執行。** 直接用系統 Python 跑 `python -m pytest` 會
 > 在收集階段就失敗（`ModuleNotFoundError: No module named 'pycomm3'`），
 > 這不是測試壞掉，是跑錯直譯器。
 
@@ -326,7 +326,9 @@ Caparoc5/
 ├── logs/                         # 執行日誌
 ├── .gitmessage                   # Git commit 模板
 ├── requirements.txt              # Python 套件需求
-└── environment.yml               # Conda 環境配置
+├── pyproject.toml                # 相依套件與 Python 版本（uv）
+├── uv.lock                       # 鎖定的套件版本（進版控）
+└── .python-version               # 3.13.18
 ```
 
 ---
@@ -352,7 +354,7 @@ Caparoc5/
 ## 🛠️ 技術規格
 
 - **通訊協議**: EtherNet/IP (CIP)
-- **Python 版本**: 3.11+（開發與測試基準為 **3.12**，見 `environment.yml`）
+- **Python 版本**: **3.13.18**（由 `.python-version` 與 `pyproject.toml` 鎖定，uv 自動下載）
 - **主要依賴**: pycomm3 >= 1.2.14
 - **支援設備**: CAPAROC PM EIP(EtherNet/IP)
 - **支援模組**: 1-16 個 (每模組 4 通道)

@@ -18,8 +18,7 @@
 執行方式（在專案根目錄）：
 
 ```bash
-conda activate caparoc
-python tests/manual/check_hostname.py 192.168.50.111
+uv run python tests/manual/check_hostname.py 192.168.50.111
 ```
 
 不帶 IP 時預設 `192.168.50.111`。

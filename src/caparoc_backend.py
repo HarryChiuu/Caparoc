@@ -1031,7 +1031,7 @@ class CaparocBackend:
             ro = sorted(self._nominal_readonly_modules)
             self.logger.info(
                 f"沿用額定電流探測快取（{key}，{self.module_count} 模組）："
-                f"read-only 模組 {ro if ro else '無'}；不對設備寫入",
+                f"{'唯讀模組 ' + str(ro) if ro else '無唯讀模組'}；不對設備寫入",
                 extra={'log_module': 'CONN'}
             )
             return

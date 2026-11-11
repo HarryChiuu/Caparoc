@@ -1378,26 +1378,54 @@ async def api_ipconfig_assign(req: DhcpAssignRequest):
 
 
 # ==================== Log API ====================
+# 日誌頁的等級篩選。info／system／warning／error 是前端標籤列的四個互斥類別
+# （各自的筆數加起來＝全部）；warn 是舊版「WARNING+」下拉選單的值，保留相容。
+_LOG_LEVEL_GROUPS: dict[str, set[str]] = {
+    "info":    {"DEBUG", "INFO"},
+    "system":  {"SYSTEM"},
+    "warning": {"WARNING"},
+    "error":   {"ERROR", "CRITICAL"},
+    "warn":    {"WARNING", "ERROR", "CRITICAL", "SYSTEM"},
+}
+_LOG_COUNT_GROUPS = ("info", "system", "warning", "error")
+
+
 @app.get("/api/logs")
 def get_logs(
-    level:  str = Query(default="all"),           # all | warn | error
-    limit:  int = Query(default=20, ge=1, le=100),
+    level:  str = Query(default="all"),   # all | info | system | warning | error | warn
+    limit:  int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    q:      str = Query(default="", max_length=200),
+    since_id: int = Query(default=0, ge=0),
 ):
-    """取得記憶體 log 緩衝（最新在前，支援分頁與等級篩選）。"""
-    _WARN_LEVELS  = {"WARNING", "ERROR", "CRITICAL", "SYSTEM"}
-    _ERROR_LEVELS = {"ERROR", "CRITICAL"}
+    """取得記憶體 log 緩衝（最新在前，支援等級篩選、關鍵字搜尋）。
 
-    entries = list(_LOG_BUFFER)
-    if level == "warn":
-        entries = [e for e in entries if e["level"] in _WARN_LEVELS]
-    elif level == "error":
-        entries = [e for e in entries if e["level"] in _ERROR_LEVELS]
+    - counts：關鍵字篩選後、等級篩選前的各類別筆數，給標籤列顯示數量。
+    - latest_id：目前最新一筆的序號。前端暫停時記下它，之後帶 since_id
+      回來，new_since 就是暫停後新進的筆數（不受等級／關鍵字影響）。
+    """
+    all_entries = list(_LOG_BUFFER)
+    latest_id = all_entries[-1]["id"] if all_entries else 0
+    new_since = sum(1 for e in all_entries if e["id"] > since_id) if since_id else 0
 
-    entries.reverse()                    # 最新在前
+    entries = all_entries
+    needle = q.strip().casefold()
+    if needle:
+        entries = [e for e in entries if needle in e["msg"].casefold()]
+
+    counts = {"all": len(entries)}
+    for g in _LOG_COUNT_GROUPS:
+        counts[g] = sum(1 for e in entries if e["level"] in _LOG_LEVEL_GROUPS[g])
+
+    if level in _LOG_LEVEL_GROUPS:
+        allowed = _LOG_LEVEL_GROUPS[level]
+        entries = [e for e in entries if e["level"] in allowed]
+
+    entries = entries[::-1]              # 最新在前
     total = len(entries)
     page  = entries[offset: offset + limit]
-    return {"total": total, "offset": offset, "limit": limit, "entries": page}
+    return {"total": total, "offset": offset, "limit": limit, "entries": page,
+            "counts": counts, "latest_id": latest_id, "new_since": new_since}
 
 
 @app.post("/api/logs/clear")

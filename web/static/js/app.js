@@ -5,7 +5,9 @@ const { createApp, reactive, ref, computed, watch, onMounted, onUnmounted, nextT
 // CSS 的 color 完全管不到，於是在深／淺主題與各種文字顏色下都是同一組彩色符號，
 // 與周圍介面格格不入。SVG + currentColor 則會自動繼承所在元素的文字顏色。
 //
-// 用法：<ui-icon name="search" />，尺寸與顏色由 CSS 控制（見 .ui-icon）。
+// 用法：<ui-icon name="search"></ui-icon>，尺寸與顏色由 CSS 控制（見 .ui-icon）。
+// ⚠️ 一定要寫成成對標籤，不能寫 <ui-icon ... />：in-DOM 樣板由 HTML 解析器先處理，
+// 它不認自訂元素的自閉合語法，後面的文字會被吞成子節點而整段消失（元件沒有 slot）。
 const UI_ICON_PATHS = {
     search:   'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',   // 掃描/搜尋
     wrench:   'M14.7 6.3a4 4 0 0 1-5 5L4 17v3h3l5.7-5.7a4 4 0 0 0 5-5l-2.5 2.5-2-2 2.5-2.5z', // 固定/不可調
@@ -1553,80 +1555,137 @@ const app = createApp({
 
 
         // -- 系統日誌 --
+        // 版面：單一捲動區（最新在上）＋「載入更多」，取代舊的 10/20 筆分頁。
+        // 分頁不適合即時串流：伺服器端是 offset 分頁、最新在前，每進來一筆新紀錄
+        // 每一頁的內容就整體位移一格，停在第 2 頁看的東西會在眼前跑掉。
+        // 改成永遠取「最新的前 N 筆」，N 只會變大，就沒有位移問題。
+        const LOG_CHUNK = 200;
+        const LOG_MAX = 500;            // 與後端 _LOG_BUFFER 的 maxlen 一致
+        const LOG_LEVEL_CHIPS = [
+            { key: 'all',     label: '全部' },
+            { key: 'info',    label: 'INFO' },
+            { key: 'system',  label: 'SYSTEM' },
+            { key: 'warning', label: 'WARNING' },
+            { key: 'error',   label: 'ERROR' },
+        ];
         const logEntries = ref([]);
         const logTotal = ref(0);
-        const logPage = ref(0);
-        const logPageSize = ref(20);
+        const logCounts = reactive({ all: 0, info: 0, system: 0, warning: 0, error: 0 });
         const logFilter = ref('all');
-        const logAutoScroll = ref(true);
+        const logQuery = ref('');
+        const logLimit = ref(LOG_CHUNK);
+        const logAutoScroll = ref(true);     // true＝即時；false＝暫停
+        const logNewSince = ref(0);          // 暫停後新進的筆數
+        const logClearArmed = ref(false);    // 清空要按兩次，第一次只是「武裝」
+        const logCopyMsg = ref('');
+        let _logLatestId = 0;
+        let _logPausedAt = 0;
         let _logTimer = null;
-
-        const logTotalPages = computed(() =>
-            Math.max(1, Math.ceil(logTotal.value / logPageSize.value))
-        );
+        let _logClearTimer = null;
+        let _logQueryTimer = null;
 
         // 遞增序號，用來丟掉「發得早、回得晚」的過期回應。
-        // 三路會並發打這支：2 秒輪詢、切換等級篩選（watch）、手動重整按鈕。
-        // 沒有這道比對的話，先發的慢請求後到就會把新篩選的結果蓋回舊的——
+        // 多路會並發打這支：2 秒輪詢、切換篩選、搜尋、手動重整、載入更多。
+        // 沒有這道比對的話，先發的慢請求後到就會把新條件的結果蓋回舊的——
         // 畫面顯示的是另一組條件的資料，而且看起來完全正常。
         let _logSeq = 0;
 
+        function _logUrl(limit, extra = '') {
+            const q = logQuery.value.trim();
+            return `/api/logs?level=${logFilter.value}&limit=${limit}`
+                + (q ? `&q=${encodeURIComponent(q)}` : '') + extra;
+        }
+
         async function fetchLogs() {
             const seq = ++_logSeq;
-            const offset = logPage.value * logPageSize.value;
             try {
-                const r = await fetch(
-                    `/api/logs?level=${logFilter.value}&limit=${logPageSize.value}&offset=${offset}`
-                );
+                const r = await fetch(_logUrl(logLimit.value));
                 if (seq !== _logSeq) return;      // 已有更新的請求發出，這筆作廢
                 if (r.ok) {
                     const data = await r.json();
                     if (seq !== _logSeq) return;  // await json() 期間也可能被超車
                     logTotal.value = data.total;
                     logEntries.value = data.entries;
-                    // 頁碼超出範圍時自動修正
-                    const maxPage = Math.max(0, logTotalPages.value - 1);
-                    if (logPage.value > maxPage) logPage.value = maxPage;
+                    Object.assign(logCounts, data.counts || {});
+                    _logLatestId = data.latest_id || 0;
                 }
             } catch (_) { }
         }
 
-        async function clearLogs() {
-            await fetch('/api/logs/clear', { method: 'POST' });
-            logEntries.value = [];
-            logTotal.value = 0;
-            logPage.value = 0;
+        // 暫停中：畫面不動，只探一下暫停後進來幾筆，顯示在提示列上。
+        async function _peekNewLogs() {
+            try {
+                const r = await fetch(_logUrl(1, `&since_id=${_logPausedAt}`));
+                if (r.ok && !logAutoScroll.value) {
+                    logNewSince.value = (await r.json()).new_since || 0;
+                }
+            } catch (_) { }
         }
 
-        function setPageSize(n) {
-            logPageSize.value = n;
-            logPage.value = 0;
-            fetchLogs();
+        function _logTick() {
+            if (logAutoScroll.value) fetchLogs(); else _peekNewLogs();
+        }
+
+        function _startLogTimer() {
+            clearInterval(_logTimer);
+            _logTimer = setInterval(_logTick, 2000);
+        }
+
+        function _stopLogTimer() {
+            clearInterval(_logTimer);
+            _logTimer = null;
         }
 
         function toggleLogAuto() {
             logAutoScroll.value = !logAutoScroll.value;
         }
 
-        // 翻頁一律先關掉自動更新。
-        // 輪詢每 2 秒會把 logPage 歸零（新 log 一直進來，停在第 2 頁看到的是
-        // 不斷變動的舊資料，沒有意義），所以自動更新開著時翻頁最多撐 2 秒就被拉回
-        // 第 0 頁——分頁按鈕在預設狀態下形同不能用，而使用者不會知道原因。
-        // 語意等同影片播放中拖 timeline 就暫停：要翻頁就是要停下來看。
-        function _pauseAutoForPaging() {
-            if (logAutoScroll.value) logAutoScroll.value = false;
+        function resumeLogs() {
+            logAutoScroll.value = true;
         }
 
-        function logPrevPage() {
-            if (logPage.value > 0) { _pauseAutoForPaging(); logPage.value--; fetchLogs(); }
+        function setLogFilter(key) {
+            logFilter.value = key;
         }
 
-        function logNextPage() {
-            if (logPage.value < logTotalPages.value - 1) {
-                _pauseAutoForPaging();
-                logPage.value++;
-                fetchLogs();
+        const logCanLoadMore = computed(() =>
+            logEntries.value.length < logTotal.value && logLimit.value < LOG_MAX
+        );
+
+        function loadMoreLogs() {
+            logLimit.value = Math.min(LOG_MAX, logLimit.value + LOG_CHUNK);
+            fetchLogs();
+        }
+
+        // 清空只清伺服器的記憶體緩衝，不刪 logs/ 底下的檔案。紅色按鈕緊鄰「重整」
+        // 很容易誤按，所以第一次點只把按鈕變成「確定清空？」，4 秒內再點一次才執行。
+        async function clearLogs() {
+            if (!logClearArmed.value) {
+                logClearArmed.value = true;
+                clearTimeout(_logClearTimer);
+                _logClearTimer = setTimeout(() => { logClearArmed.value = false; }, 4000);
+                return;
             }
+            clearTimeout(_logClearTimer);
+            logClearArmed.value = false;
+            await fetch('/api/logs/clear', { method: 'POST' });
+            logEntries.value = [];
+            logTotal.value = 0;
+            Object.assign(logCounts, { all: 0, info: 0, system: 0, warning: 0, error: 0 });
+            logLimit.value = LOG_CHUNK;
+        }
+
+        // 複製目前畫面上的紀錄（套用篩選後），方便貼給別人排查。
+        async function copyLogs() {
+            const text = logEntries.value
+                .map(e => `${e.time} [${e.level}] ${e.msg}`).join('\n');
+            try {
+                await navigator.clipboard.writeText(text);
+                logCopyMsg.value = `已複製 ${logEntries.value.length} 筆`;
+            } catch (_) {
+                logCopyMsg.value = '複製失敗，瀏覽器不允許存取剪貼簿';
+            }
+            setTimeout(() => { logCopyMsg.value = ''; }, 2500);
         }
 
         // -- 圖表監控 computed --
@@ -1721,12 +1780,13 @@ const app = createApp({
                         {
                             label: '電壓 (V)', data: slice.voltage, yAxisID: 'yV',
                             borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.08)',
-                            tension: 0.3, pointRadius: 0, borderWidth: 2
+                            // tension 0＝折線。平滑曲線會在抖動處過衝，畫出實際不存在的波形
+                            tension: 0, pointRadius: 0, borderWidth: 2
                         },
                         {
                             label: '總電流 (A)', data: slice.totalCurrent, yAxisID: 'yA',
                             borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,0.08)',
-                            tension: 0.3, pointRadius: 0, borderWidth: 2
+                            tension: 0, pointRadius: 0, borderWidth: 2
                         },
                     ],
                 },
@@ -1738,7 +1798,18 @@ const app = createApp({
                             type: 'linear', position: 'left',
                             title: { display: true, text: '電壓 (V)', color: '#3b82f6' },
                             grid: { color: t.grid },
-                            ticks: { color: '#3b82f6', callback: v => Number(v).toFixed(2) }
+                            ticks: { color: '#3b82f6', callback: v => Number(v).toFixed(2) },
+                            // 電壓幾乎不動時，Chart.js 會把軸縮到資料範圍（例如 24.19～24.24），
+                            // 0.05 V 的雜訊看起來像大幅暴跌。保證軸至少涵蓋 0.5 V，
+                            // 真正的電壓異常（欠壓／過壓）仍會明顯拉開。
+                            afterDataLimits: scale => {
+                                const MIN_SPAN = 0.5;
+                                if (scale.max - scale.min < MIN_SPAN) {
+                                    const mid = (scale.max + scale.min) / 2;
+                                    scale.min = mid - MIN_SPAN / 2;
+                                    scale.max = mid + MIN_SPAN / 2;
+                                }
+                            },
                         },
                         yA: {
                             type: 'linear', position: 'right', min: 0,
@@ -1778,7 +1849,7 @@ const app = createApp({
                     data: (_chartHistory.channels[ch.id] || []).slice(-n),
                     borderColor: CHART_COLORS[i % CHART_COLORS.length],
                     backgroundColor: 'transparent',
-                    tension: 0.3, pointRadius: 0, borderWidth: 1.5,
+                    tension: 0, pointRadius: 0, borderWidth: 1.5,
                     hidden: chartChannelVisible[ch.id] === false,
                 }));
                 _moduleCharts[mod] = new Chart(el.getContext('2d'), {
@@ -1873,13 +1944,12 @@ const app = createApp({
 
         // 切換到 logs 頁時啟動輪詢；離開時停止
         watch(currentPage, (page, prevPage) => {
-            clearInterval(_logTimer);
-            _logTimer = null;
+            _stopLogTimer();
             if (page === 'logs') {
-                logPage.value = 0;   // 進入日誌頁永遠先看最新
+                logAutoScroll.value = true;   // 進入日誌頁永遠先看最新（即時）
+                logNewSince.value = 0;
                 fetchLogs();
-                if (logAutoScroll.value)
-                    _logTimer = setInterval(() => { logPage.value = 0; fetchLogs(); }, 2000);
+                _startLogTimer();
             }
             if (page === 'charts') { nextTick(_initCharts); }
             if (prevPage === 'charts') { _destroyCharts(); }
@@ -1906,19 +1976,27 @@ const app = createApp({
 
         // 自動更新開關
         watch(logAutoScroll, (auto) => {
-            clearInterval(_logTimer);
-            _logTimer = null;
-            if (auto && currentPage.value === 'logs') {
-                logPage.value = 0;
-                fetchLogs();
-                _logTimer = setInterval(() => { logPage.value = 0; fetchLogs(); }, 2000);
+            logNewSince.value = 0;
+            if (auto) {
+                if (currentPage.value === 'logs') fetchLogs();
+            } else {
+                _logPausedAt = _logLatestId;   // 從這一筆之後的都算「新紀錄」
             }
         });
 
-        // 篩選條件變更 → 回到第 0 頁重新取
+        // 篩選條件變更 → 重新取（暫停中也要更新畫面，否則篩選看起來沒作用）
         watch(logFilter, () => {
-            logPage.value = 0;
+            logLimit.value = LOG_CHUNK;
             fetchLogs();
+        });
+
+        // 搜尋：打字時每鍵都打 API 沒必要，停手 300ms 再查
+        watch(logQuery, () => {
+            clearTimeout(_logQueryTimer);
+            _logQueryTimer = setTimeout(() => {
+                logLimit.value = LOG_CHUNK;
+                fetchLogs();
+            }, 300);
         });
 
         // 連線狀態變化時，若在圖表頁且重新連線則重新初始化圖表
@@ -1989,10 +2067,10 @@ const app = createApp({
             setModuleNominal, isModNominalReadOnly, isModRotary, modRange, modFixedNominal,
             showNominalHelp, helpMod, openNominalHelp,
             reprobeNominal, reprobeBusy, reprobeStatus,
-            logEntries, logTotal, logPage, logPageSize, logFilter,
-            logAutoScroll, logTotalPages,
-            fetchLogs, clearLogs, setPageSize,
-            toggleLogAuto, logPrevPage, logNextPage,
+            logEntries, logTotal, logCounts, logFilter, logQuery, LOG_LEVEL_CHIPS,
+            logAutoScroll, logNewSince, logClearArmed, logCopyMsg, logCanLoadMore,
+            fetchLogs, clearLogs, copyLogs, loadMoreLogs,
+            toggleLogAuto, resumeLogs, setLogFilter,
             chartWindow, chartPaused, chartHistoryMode, chartChannelVisible,
             activeModules, channelsByModule,
             setChartWindow, toggleChartPause, toggleChannelVisible, jumpToLive,

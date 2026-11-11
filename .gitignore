@@ -78,3 +78,7 @@ AIagent_init.md
 
 # Claude Code third-party skills (vendored, not project code)
 .claude/skills/archify/
+
+# Playwright MCP（本機設定與執行時產生的快照／log，不進版控）
+.mcp.json
+.playwright-mcp/

@@ -14,6 +14,8 @@
                 'data-theme', localStorage.getItem('caparoc_theme') || 'light');
         } catch (e) { }
     </script>
+    <!-- 沒有這行時瀏覽器會自己去要 /favicon.ico，每次載入都在 console 留一筆 404 -->
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ app_version }}" />
     <link rel="stylesheet" href="/static/css/style.css?v={{ app_version }}" />
 </head>
 
@@ -28,7 +30,7 @@
         <header class="topbar">
             <div class="topbar-left">
                 <button class="sidebar-toggle" @click="toggleSidebar" title="展開/收合選單">☰</button>
-                <span class="brand">CAPAROC 電子設備斷路器系統 控制工具</span>
+                <span class="brand" title="CAPAROC 電子設備斷路器系統 控制工具">CAPAROC 電子設備斷路器系統 控制工具</span>
                 <!-- 多開之後每個分頁長得一模一樣，沒有這個標記會分不出手上這個
                      視窗是哪一台設備——尤其拖到第二螢幕並排的時候。
                      只有釘住（網址帶 ?ip=）的分頁才顯示，單設備用法下不出現。 -->
@@ -81,8 +83,15 @@
             <!-- 左側導覽列 -->
             <nav class="sidebar" :class="{ collapsed: sidebarCollapsed }">
                 <ul class="nav-list">
+                    <!-- tabindex/role/keydown：原本是純 <li @click>，Tab 鍵跳不到、
+                         螢幕閱讀器也不知道它能點。用 role="link" 搭配 aria-current，
+                         語意上是「換頁」而非「執行動作」。 -->
                     <li v-for="item in navItems" :key="item.page" class="nav-item" :title="item.label"
-                        :class="{ active: currentPage === item.page }" @click="navigate(item.page)">
+                        tabindex="0" role="link" :aria-label="item.label"
+                        :aria-current="currentPage === item.page ? 'page' : null"
+                        :class="{ active: currentPage === item.page }" @click="navigate(item.page)"
+                        @keydown.enter.prevent="navigate(item.page)"
+                        @keydown.space.prevent="navigate(item.page)">
                         <!-- stroke="currentColor" 是關鍵：圖示自動繼承 .nav-item
                              的一般／hover／active 三種顏色，不必為圖示另寫規則。
                              path 資料在 app.js 的 NAV_ICON_PATHS。 -->
@@ -170,10 +179,20 @@
                                     :class="[cardClass(ch), !state.connected ? 'stale' : '', channelToggleError[ch.id] ? 'toggle-err' : '']">
                                     <div class="ch-top">
                                         <span class="ch-name">Ch {{ ch.channel }}</span>
-                                        <button class="toggle-btn" :class="ch.on ? 'is-on' : 'is-off'"
+                                        <!-- 滑桿開關：用「位置＋顏色＋ON/OFF 文字」表示**目前狀態**，
+                                             動作（點了會怎樣）放在 title。舊的藥丸按鈕文字是動作
+                                             （開啟／關閉）、顏色卻是狀態，開啟中的綠色按鈕寫著「關閉」，
+                                             會被讀成「目前是關閉」。
+                                             pending：指令已送出、等設備回報前，滑桿維持原位並顯示轉圈，
+                                             狀態由 WebSocket 推送後才翻轉。 -->
+                                        <button class="ch-switch" :class="{ on: ch.on, pending: channelToggling[ch.id] }"
+                                            role="switch" :aria-checked="ch.on ? 'true' : 'false'"
+                                            :aria-busy="channelToggling[ch.id] ? 'true' : 'false'"
+                                            :aria-label="'Ch ' + ch.channel + ' 電源'"
                                             @click="toggleCh(ch)" :disabled="!state.connected || channelToggling[ch.id]"
-                                            :title="channelToggleError[ch.id] ? '操作失敗，請確認設備連線' : ''">
-                                            {{ ch.on ? '關閉' : '開啟' }}
+                                            :title="channelToggleError[ch.id] ? '操作失敗，請確認設備連線' : (channelToggling[ch.id] ? '等待設備回應…' : (ch.on ? '點擊關閉' : '點擊開啟'))">
+                                            <span class="ch-switch-text">{{ ch.on ? 'ON' : 'OFF' }}</span>
+                                            <span class="ch-switch-track"><span class="ch-switch-thumb"></span></span>
                                         </button>
                                     </div>
                                     <!-- 標籤自成一行：與 Ch/按鈕擠同一列時，卡片只有 ~200px 寬，
@@ -285,7 +304,7 @@
                         </div>
 
                         <div v-if="!state.connected && !wasEverConnected" class="placeholder">
-                            <div class="placeholder-icon"><ui-icon name="chart" /></div>
+                            <div class="placeholder-icon"><ui-icon name="chart"></ui-icon></div>
                             <div class="placeholder-title">尚未連線</div>
                             <div class="placeholder-desc">請先建立設備連線後查看圖表</div>
                         </div>
@@ -326,13 +345,13 @@
                     <section class="panel">
                         <h2>通道設定</h2>
                         <p class="hint-text label-scope-note">
-                            通道名稱僅儲存在<strong>這台電腦</strong>（<code>config.json</code>），以設備序號綁定——
-                            設備換 IP 名稱會跟著走，但換一台電腦操作時需重新輸入，或把設定檔一起複製過去。
+                            <!-- 中文段落不要在句中換行：樣板裡的換行會被瀏覽器渲染成一個半形空格 -->
+                            通道名稱僅儲存在<strong>這台電腦</strong>（<code>config.json</code>），以設備序號綁定——設備換 IP 名稱會跟著走，但換一台電腦操作時需重新輸入，或把設定檔一起複製過去。
                         </p>
 
                         <!-- 未連線且從未連線過：顯示佔位符 -->
                         <div v-if="!state.connected && !wasEverConnected" class="placeholder">
-                            <div class="placeholder-icon"><ui-icon name="gear" /></div>
+                            <div class="placeholder-icon"><ui-icon name="gear"></ui-icon></div>
                             <div class="placeholder-title">尚未連線</div>
                             <div class="placeholder-desc">請先建立設備連線後再設定通道</div>
                         </div>
@@ -359,15 +378,15 @@
                                     <span class="mod-ch-count">{{ channelsByModule[mod].length }} 通道</span>
                                     <button class="mod-readonly-badge" v-if="modFixedNominal(mod) != null"
                                         @click="openNominalHelp(mod)" title="此型號額定電流固定，無法調整">
-                                        <ui-icon name="wrench" /> 固定 {{ modFixedNominal(mod) }}A（不可調整） ℹ️
+                                        <ui-icon name="wrench"></ui-icon> 固定 {{ modFixedNominal(mod) }}A（不可調整） ℹ️
                                     </button>
                                     <button class="mod-readonly-badge warn" v-else-if="isModNominalReadOnly(mod)"
                                         @click="openNominalHelp(mod)" title="點擊查看如何開啟遠端設定">
-                                        <ui-icon name="lock" /> 目前無法遠端設定 — 查看解法 ℹ️
+                                        <ui-icon name="lock"></ui-icon> 目前無法遠端設定 — 查看解法 ℹ️
                                     </button>
                                     <button class="mod-readonly-badge" v-else-if="isModRotary(mod)"
                                         @click="openNominalHelp(mod)" title="此模組為旋鈕型，點擊查看說明">
-                                        <ui-icon name="knob" /> 旋鈕型（RC 已開啟） ℹ️
+                                        <ui-icon name="knob"></ui-icon> 旋鈕型（RC 已開啟） ℹ️
                                     </button>
                                 </div>
 
@@ -467,9 +486,9 @@
                         <div class="modal-box wide">
                             <div class="modal-header">
                                 <span v-if="modFixedNominal(helpMod) != null">
-                                    <ui-icon name="wrench" /> 模組 {{ helpMod }}：固定額定電流型號
+                                    <ui-icon name="wrench"></ui-icon> 模組 {{ helpMod }}：固定額定電流型號
                                 </span>
-                                <span v-else><ui-icon name="knob" /> 旋鈕型模組（2 通道）如何設定額定電流</span>
+                                <span v-else><ui-icon name="knob"></ui-icon> 旋鈕型模組（2 通道）如何設定額定電流</span>
                                 <button class="modal-close" @click="showNominalHelp = false">✕</button>
                             </div>
 
@@ -533,7 +552,7 @@
                                 <div class="modal-reprobe">
                                     <button class="btn" @click="reprobeNominal"
                                         :disabled="!state.connected || reprobeBusy">
-                                        <ui-icon v-if="!reprobeBusy" name="refresh" />{{ reprobeBusy ? '偵測中…' : ' 重新偵測可設定的模組' }}
+                                        <ui-icon v-if="!reprobeBusy" name="refresh"></ui-icon>{{ reprobeBusy ? '偵測中…' : ' 重新偵測可設定的模組' }}
                                     </button>
                                     <span class="feedback-msg" :class="reprobeStatus.ok ? 'ok' : 'err'"
                                         v-if="reprobeStatus.msg">{{ reprobeStatus.msg }}</span>
@@ -553,29 +572,51 @@
                         <div class="log-header">
                             <h2>系統日誌</h2>
                             <div class="log-toolbar">
-                                <select v-model="logFilter" class="log-select">
-                                    <option value="all">全部等級</option>
-                                    <option value="warn">WARNING+</option>
-                                    <option value="error">ERROR</option>
-                                </select>
-                                <div class="log-pagesize">
-                                    <button :class="['btn', 'btn-sm', logPageSize === 10 ? '' : 'btn-ghost']"
-                                        @click="setPageSize(10)">10</button>
-                                    <button :class="['btn', 'btn-sm', logPageSize === 20 ? '' : 'btn-ghost']"
-                                        @click="setPageSize(20)">20</button>
-                                </div>
                                 <button :class="['btn', 'btn-sm', logAutoScroll ? '' : 'btn-ghost']"
                                     @click="toggleLogAuto" :title="logAutoScroll ? '點擊暫停自動更新' : '點擊開啟自動更新'">
-                                    {{ logAutoScroll ? '⏸ 暫停' : '▶ 自動更新' }}
+                                    {{ logAutoScroll ? '⏸ 暫停' : '▶ 即時' }}
                                 </button>
                                 <button class="btn btn-sm btn-ghost" @click="fetchLogs" title="立即重新整理">重整</button>
-                                <button class="btn btn-sm btn-danger" @click="clearLogs">清空</button>
+                                <button class="btn btn-sm btn-ghost" @click="copyLogs"
+                                    :disabled="!logEntries.length" title="複製目前列出的紀錄（套用篩選後）">複製</button>
+                                <!-- 破壞性操作放最右、用次要樣式，並與一般按鈕隔開；
+                                     第一次點只會變成「確定清空？」，4 秒內再點才執行。 -->
+                                <span class="log-toolbar-sep"></span>
+                                <button :class="['btn', 'btn-sm', logClearArmed ? 'btn-danger' : 'btn-ghost-danger']"
+                                    @click="clearLogs"
+                                    title="僅清除畫面上的記憶體緩衝，不會刪除 logs 資料夾中的日誌檔">
+                                    {{ logClearArmed ? '確定清空？' : '清空' }}
+                                </button>
                             </div>
                         </div>
 
-                        <!-- 日誌表格 -->
+                        <!-- 篩選列：等級標籤（附筆數）＋關鍵字搜尋 -->
+                        <div class="log-filterbar">
+                            <div class="log-chips" role="group" aria-label="依等級篩選">
+                                <button v-for="c in LOG_LEVEL_CHIPS" :key="c.key"
+                                    :class="['log-chip', 'log-chip-' + c.key, { active: logFilter === c.key }]"
+                                    :aria-pressed="logFilter === c.key ? 'true' : 'false'"
+                                    @click="setLogFilter(c.key)">
+                                    {{ c.label }}<span class="log-chip-count">{{ logCounts[c.key] }}</span>
+                                </button>
+                            </div>
+                            <input type="search" class="log-search" v-model="logQuery"
+                                placeholder="搜尋訊息…" aria-label="搜尋日誌訊息" maxlength="200">
+                        </div>
+
+                        <span class="log-copy-msg" v-if="logCopyMsg" role="status">{{ logCopyMsg }}</span>
+
+                        <!-- 暫停提示列：畫面停住時讓使用者知道外面還在進新紀錄 -->
+                        <div class="log-paused-bar" v-if="!logAutoScroll" role="status">
+                            <span>⏸ 已暫停<template v-if="logNewSince">，有 <strong>{{ logNewSince }}</strong> 筆新紀錄</template></span>
+                            <button class="btn btn-sm" @click="resumeLogs">回到即時</button>
+                        </div>
+
+                        <!-- 日誌表格：單一捲動區，高度隨視窗 -->
                         <div class="log-table-wrap">
-                            <div class="log-empty" v-if="logEntries.length === 0">目前無日誌記錄</div>
+                            <div class="log-empty" v-if="logEntries.length === 0">
+                                {{ logQuery.trim() || logFilter !== 'all' ? '沒有符合條件的紀錄' : '目前無日誌記錄' }}
+                            </div>
                             <table class="log-table" v-else>
                                 <colgroup>
                                     <col class="col-time" />
@@ -604,16 +645,12 @@
                             </table>
                         </div>
 
-                        <!-- 分頁列 -->
+                        <!-- 底部：筆數＋載入更多（緩衝上限 500 筆） -->
                         <div class="log-pagination">
-                            <span class="log-total">共 {{ logTotal }} 筆</span>
-                            <div class="log-pager" v-if="logTotalPages > 1">
-                                <button class="btn btn-sm btn-ghost" @click="logPrevPage"
-                                    :disabled="logPage === 0">‹</button>
-                                <span class="log-page-info">{{ logPage + 1 }} / {{ logTotalPages }}</span>
-                                <button class="btn btn-sm btn-ghost" @click="logNextPage"
-                                    :disabled="logPage >= logTotalPages - 1">›</button>
-                            </div>
+                            <span class="log-total">顯示 {{ logEntries.length }} / 共 {{ logTotal }} 筆</span>
+                            <button class="btn btn-sm btn-ghost" v-if="logCanLoadMore" @click="loadMoreLogs">
+                                載入更多
+                            </button>
                         </div>
                     </section>
                 </template>
@@ -978,7 +1015,7 @@
                     <div class="modal-overlay" v-if="showLedHelp" @click.self="showLedHelp = false">
                         <div class="modal-box wide">
                             <div class="modal-header">
-                                <span><ui-icon name="bulb" /> LED 燈號說明</span>
+                                <span><ui-icon name="bulb"></ui-icon> LED 燈號說明</span>
                                 <button class="modal-close" @click="showLedHelp = false">✕</button>
                             </div>
                             <div class="modal-body">
@@ -1122,8 +1159,7 @@
                         <div class="multi-dev-block">
                             <label class="field-label">同時監看其他設備</label>
                             <p class="hint-text">
-                                在新的瀏覽器分頁開啟另一台設備，最多同時連線 {{ MAX_DEVICES }} 台。
-                                每個分頁各看一台，可並排比對或拖到第二螢幕。
+                                在新的瀏覽器分頁開啟另一台設備，最多同時連線 {{ MAX_DEVICES }} 台。每個分頁各看一台，可並排比對或拖到第二螢幕。
                             </p>
                             <!-- 直接輸入 IP 開新分頁。放在清單**之前**是刻意的：
                                  第一次要開第二台時那台還沒連過，清單必然是空的，
@@ -1159,7 +1195,7 @@
                         <div class="conn-scan">
                             <div class="action-row">
                                 <button class="btn btn-ghost" @click="scanDevices" :disabled="ipScanBusy">
-                                    <ui-icon v-if="!ipScanBusy" name="search" />{{ ipScanBusy ? '掃描中…' : ' 掃描網段找設備' }}
+                                    <ui-icon v-if="!ipScanBusy" name="search"></ui-icon>{{ ipScanBusy ? '掃描中…' : ' 掃描網段找設備' }}
                                 </button>
                                 <select v-model="ipIfaceSel" class="iface-sel" title="多網卡環境請指定設備所在的網卡">
                                     <option value="">全部網卡</option>
@@ -1271,7 +1307,7 @@
 
                         <div class="action-row">
                             <button class="btn" @click="scanDevices" :disabled="ipScanBusy">
-                                <ui-icon v-if="!ipScanBusy" name="search" />{{ ipScanBusy ? '掃描中…' : ' 掃描網段' }}
+                                <ui-icon v-if="!ipScanBusy" name="search"></ui-icon>{{ ipScanBusy ? '掃描中…' : ' 掃描網段' }}
                             </button>
                             <span class="feedback-msg err" v-if="ipScanError">{{ ipScanError }}</span>
                         </div>
@@ -1310,7 +1346,7 @@
                             <!-- 清單只寫「做什麼」，不解釋原理——原理屬於技術文件。
                                  由實體往上排：最常見、最好查的在前面。 -->
                             <div v-else class="placeholder scan-empty">
-                                <div class="placeholder-icon"><ui-icon name="search" /></div>
+                                <div class="placeholder-icon"><ui-icon name="search"></ui-icon></div>
                                 <div class="placeholder-title">未發現設備</div>
                                 <div class="placeholder-desc">請依序嘗試：</div>
                                 <ol class="scan-hint-list">
@@ -1326,7 +1362,7 @@
                                         這種情況掃描找不到它，請改用下方功能。
                                     </p>
                                     <button class="btn" @click="goToRescue">
-                                        <ui-icon name="rescue" /> 改用「新控制模組初始設定」
+                                        <ui-icon name="rescue"></ui-icon> 改用「新控制模組初始設定」
                                     </button>
                                 </div>
                             </div>
@@ -1386,7 +1422,7 @@
                         </div>
 
                         <p class="hint-text need-conn-note" v-if="!state.connected">
-                            <ui-icon name="plug" /> 本區塊需<strong>先連線至控制模組</strong>才能操作。還沒有連線的話，
+                            <ui-icon name="plug"></ui-icon> 本區塊需<strong>先連線至控制模組</strong>才能操作。還沒有連線的話，
                             請先用上方「搜尋 CAPAROC 控制模組」找到它並連線；全新、還沒有 IP 的模組請用最下方的
                             「新控制模組初始設定」。
                         </p>
@@ -1449,7 +1485,7 @@
                         </p>
 
                         <p class="hint-text need-conn-note" v-if="!state.connected">
-                            <ui-icon name="plug" /> 本區塊需<strong>先連線至控制模組</strong>才能操作。
+                            <ui-icon name="plug"></ui-icon> 本區塊需<strong>先連線至控制模組</strong>才能操作。
                             請先用上方「搜尋 CAPAROC 控制模組」找到它並連線。
                         </p>
                         <template v-else>
@@ -1533,7 +1569,7 @@
 
                         <div class="action-row">
                             <button class="btn" @click="detectMac" :disabled="macBusy">
-                                <ui-icon v-if="!macBusy" name="antenna" />{{ macBusy ? '監聽中…最長 90 秒' : ' 偵測 DHCP 廣播中的設備' }}
+                                <ui-icon v-if="!macBusy" name="antenna"></ui-icon>{{ macBusy ? '監聽中…最長 90 秒' : ' 偵測 DHCP 廣播中的設備' }}
                             </button>
                             <button class="btn btn-ghost" v-if="macBusy" @click="cancelDhcpOp"
                                 :disabled="dhcpCancelBusy">✕ 中斷</button>

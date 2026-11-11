@@ -249,6 +249,45 @@ code {
     letter-spacing: 1px;
 }
 
+/* 頂部列空間不夠時（例如 demo 模式多了 DEMO 標記、視窗約 1040px），
+   按鈕原本會被擠成直排的「斷／線」「離／開」。按鈕一律不換行、不被壓縮，
+   讓出空間的是左側標題：單行、超出以省略號收尾（滑鼠停留看全名）。 */
+.topbar button {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.topbar-left {
+    min-width: 0;
+}
+
+.topbar-right {
+    flex-shrink: 0;
+}
+
+.topbar .brand {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.demo-badge-text,
+.conn-label {
+    white-space: nowrap;
+}
+
+/* 點擊目標至少 24×24 px（WCAG 2.5.8）。這幾顆小按鈕原本高 21～23 px；
+   勾選框／單選鈕本身只有 14 px，但包在 <label> 裡，可點範圍是整個 label，
+   所以把 label 撐到 26 px 即可，不必放大方框本身。 */
+.btn-refresh,
+.btn-help,
+.btn-inline-toggle,
+.ch-check-label,
+.radio-row label {
+    min-height: 26px;
+}
+
 .conn-bar {
     display: flex;
     align-items: center;
@@ -406,6 +445,14 @@ code {
 }
 
 .nav-item:hover {
+    background: var(--hover);
+    color: var(--text-bright);
+}
+
+/* 鍵盤焦點。.nav-item 有 overflow:hidden，外擴的 outline 會被裁掉，故向內縮 */
+.nav-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
     background: var(--hover);
     color: var(--text-bright);
 }
@@ -692,7 +739,7 @@ code {
     justify-content: flex-start;
 }
 
-.ch-top > .toggle-btn {
+.ch-top > .ch-switch {
     margin-left: auto;
 }
 
@@ -1321,8 +1368,8 @@ code {
 .ip-picker-toggle {
     position: absolute;
     right: 5px;
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1457,9 +1504,22 @@ code {
     margin-top: 10px;
 }
 
+/* 這個輸入框不在 .conn-form 裡，吃不到上方 IP 欄位的樣式，原本是瀏覽器預設的
+   方角深框，跟同頁其他欄位不一致。樣式與 .conn-form input 保持相同。 */
 .multi-dev-open .ip-input {
     flex: 1 1 260px;
     min-width: 0;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text);
+    font-size: 0.92rem;
+}
+
+.multi-dev-open .ip-input:focus {
+    outline: none;
+    border-color: var(--accent);
 }
 
 .multi-dev-list {
@@ -1678,8 +1738,12 @@ code {
     color: var(--text-dim);
     font-size: 0.86rem;
     line-height: 1.75;
-    /* 長說明在寬螢幕上不要拉成一整條橫線 */
-    max-width: 68ch;
+    /* 長說明在寬螢幕上不要拉成一整條橫線。
+       單位用 em 不用 ch：ch 是半形「0」的寬度，中文字約佔 2ch，
+       原本的 68ch 只裝得下約 34 個中文字，句子常在詞中間被切斷（「可並／排比對」）。
+       52em ≈ 一行 52 個中文字。text-wrap: pretty 避免最後一行只剩一兩個字。 */
+    max-width: 52em;
+    text-wrap: pretty;
     margin: 6px 0 10px;
 }
 
@@ -1943,7 +2007,7 @@ button:hover,
 
 button:disabled,
 .btn:disabled,
-.toggle-btn:disabled {
+.ch-switch:disabled {
     opacity: 0.4;
     cursor: not-allowed;
 }
@@ -1967,34 +2031,94 @@ input:disabled {
     background: var(--danger-bg-hover);
 }
 
-.toggle-btn {
-    padding: 4px 10px;
-    font-size: 0.78rem;
-    background: var(--hover-strong);
-    color: var(--text);
-}
-
-.toggle-btn:hover {
-    background: var(--chip-hover);
-}
-
-.toggle-btn.is-on {
-    background: #1a5c2e;
-    color: #6ee896;
-}
-
-.toggle-btn.is-on:hover {
-    background: #22753a;
-}
-
-.toggle-btn.is-off {
-    background: var(--hover);
+/* ── 通道滑桿開關 ────────────────────────────
+   表示「目前狀態」：位置（左＝關、右＝開）＋ 顏色 ＋ ON/OFF 文字，三重線索，
+   不靠顏色單獨傳達。卡片外框的顏色則只表示負載（正常／警告／故障）。 */
+.ch-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    background: none;
     color: var(--text-dim);
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
 }
 
-.toggle-btn.is-off:hover {
-    background: var(--hover-strong);
+.ch-switch:hover {
+    background: none;
     color: var(--text-mid);
+}
+
+.ch-switch.on,
+.ch-switch.on:hover {
+    color: var(--ok);
+}
+
+.ch-switch-track {
+    position: relative;
+    width: 34px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--hover-strong);
+    box-shadow: inset 0 0 0 1px var(--text-dim);
+    transition: background .18s, box-shadow .18s;
+}
+
+.ch-switch.on .ch-switch-track {
+    background: var(--ok);
+    box-shadow: none;
+}
+
+.ch-switch-thumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: transform .18s, background .18s;
+}
+
+.ch-switch.on .ch-switch-thumb {
+    transform: translateX(14px);
+    background: #fff;
+}
+
+.ch-switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+}
+
+/* 等設備回報：不降透明度（那是「不可用」的視覺），改在滑桿上轉圈。
+   游標維持手指：不用 cursor: progress，系統的忙碌游標會讓人以為整個程式卡住，
+   且與滑桿上的轉圈重複。 */
+.ch-switch:disabled.pending {
+    opacity: 1;
+    cursor: pointer;
+}
+
+.ch-switch.pending .ch-switch-thumb::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: var(--accent);
+    animation: ch-switch-spin .8s linear infinite;
+}
+
+@keyframes ch-switch-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ch-switch-track,
+    .ch-switch-thumb { transition: none; }
+    .ch-switch.pending .ch-switch-thumb::after { animation-duration: 2.4s; }
 }
 
 /* ── 系統日誌頁 ──────────────────────────── */
@@ -2005,23 +2129,67 @@ input:disabled {
 }
 .log-header h2 { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
 .log-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.log-select {
-    padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg-inset); color: var(--text); font-size: 0.85rem; cursor: pointer;
-}
-.log-select:focus { outline: none; border-color: var(--accent); }
-.log-pagesize { display: flex; }
-.log-pagesize .btn { border-radius: 0; border-right: 1px solid var(--border); }
-.log-pagesize .btn:first-child { border-radius: 6px 0 0 6px; }
-.log-pagesize .btn:last-child  { border-radius: 0 6px 6px 0; border-right: none; }
 .btn-ghost { background: var(--hover); color: var(--text-muted); border: 1px solid var(--border); }
 .btn-ghost:hover { background: var(--hover-strong); color: var(--text); }
 .btn-ghost:disabled { opacity: 0.35; cursor: default; }
 .btn-ghost:disabled:hover { background: var(--hover); }
+/* 單一捲動區：高度跟著視窗走（不是 max-height——資料少時也維持固定高度，
+   版面不會隨筆數上下跳）。扣掉的 340px＝頂部列＋標題列＋篩選列＋底部列。 */
 .log-table-wrap {
     background: var(--bg-inset); border-radius: 8px;
-    overflow: auto; max-height: calc(100vh - 280px); min-height: 200px;
+    overflow: auto; height: calc(100vh - 340px); min-height: 240px;
 }
+
+/* 篩選列：等級標籤＋搜尋 */
+.log-filterbar {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px; margin-bottom: 10px;
+}
+.log-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.log-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 0.8rem; font-weight: 600;
+    background: var(--hover); color: var(--text-mid);
+    border: 1px solid transparent;
+}
+.log-chip:hover { background: var(--hover-strong); }
+.log-chip.active {
+    background: var(--accent-active-bg); color: var(--accent);
+    border-color: var(--accent);
+}
+.log-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.log-chip-count {
+    min-width: 1.6em; padding: 0 6px; border-radius: 999px; text-align: center;
+    font-size: 0.72rem; font-weight: 700;
+    background: var(--bg-inset); color: var(--text-dim);
+}
+.log-chip-warning .log-chip-count { color: var(--warn); }
+.log-chip-error .log-chip-count   { color: var(--err); }
+.log-search {
+    flex: 0 1 240px; min-width: 160px;
+    padding: 6px 12px; border-radius: 6px; font-size: 0.85rem;
+    border: 1px solid var(--border); background: var(--bg-inset); color: var(--text);
+}
+.log-search:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+
+/* 暫停提示列 */
+.log-paused-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 12px; margin-bottom: 10px; border-radius: 8px;
+    background: var(--tint-warn-bg); border: 1px solid var(--tint-warn-border);
+    font-size: 0.85rem; color: var(--text);
+}
+
+.log-toolbar-sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.log-copy-msg { display: block; margin: -4px 0 8px; font-size: 0.8rem; color: var(--ok); }
+
+/* 次要的危險按鈕：平常是透明底紅字，武裝後才變成實心紅（.btn-danger） */
+.btn-ghost-danger {
+    background: transparent; color: var(--err);
+    border: 1px solid var(--err);
+}
+.btn-ghost-danger:hover { background: var(--tint-fault-bg); }
 .log-empty { padding: 40px; text-align: center; color: var(--text-fainter); font-size: 0.9rem; }
 .log-table {
     width: 100%; border-collapse: collapse; font-size: 0.84rem;
@@ -2059,8 +2227,6 @@ input:disabled {
     margin-top: 10px; flex-wrap: wrap; gap: 8px;
 }
 .log-total { font-size: 0.82rem; color: var(--text-faint); }
-.log-pager { display: flex; align-items: center; gap: 6px; }
-.log-page-info { font-size: 0.82rem; color: var(--text-muted); min-width: 60px; text-align: center; }
 
 /* ── 設備網路資訊表格 ────────────────── */
 .net-info-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -2243,10 +2409,6 @@ input:disabled {
 :root[data-theme="light"] .log-row-warning td  { background: #fdf4e2; }
 :root[data-theme="light"] .log-row-error td    { background: #fcebe9; }
 :root[data-theme="light"] .log-row-critical td { background: #fbe4ec; }
-
-/* 通道開關的「開啟」狀態在白天模式改用淺綠底深綠字 */
-:root[data-theme="light"] .toggle-btn.is-on       { background: #d7f0de; color: #14682f; }
-:root[data-theme="light"] .toggle-btn.is-on:hover { background: #c4e8ce; }
 
 :root[data-theme="light"] .log-debug    { background: #e3e8f2; color: #4a5568; }
 :root[data-theme="light"] .log-info     { background: #dce9fb; color: #17509f; }

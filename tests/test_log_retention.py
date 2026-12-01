@@ -3,7 +3,7 @@
 Log 保留策略測試（不需設備、不需網路、不碰真實 logs/）
 
 用法：
-  python tests/test_log_retention.py     # 直接跑，印 PASS / 總結
+  uv run python tests/test_log_retention.py     # 直接跑，印 PASS / 總結
   pytest tests/test_log_retention.py     # 純 assert 函式，pytest 也能收
 
 ── 為什麼需要這支測試 ──────────────────────────────────────────────

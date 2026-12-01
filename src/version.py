@@ -69,12 +69,12 @@ index.html 兩處**（stylesheet 與 app.js），改版時只要漏改一處，�
 推導得出來的東西，所以只有在專案負責人明說時才這樣做。
 
 ── 為什麼版號之外還需要 commit hash ────────────────────────────────
-`__version__` 是**手寫**的，而 Web 與 CLI 是**兩個各自獨立打包的 exe**
-（`caparoc.exe` / `caparoc_cli.exe`），兩者可能在不同時間點、不同 commit 上
-被打包出去。於是版號會出現兩種對不上的情況：
+`__version__` 是**手寫**的。打包產物只有 Web UI 一支（同一份 Analysis 輸出
+console 與 quiet 兩個變體：`Caparoc_controller_v<版號>.exe` / `-quiet.exe`），
+CLI 不打包、一律從原始碼執行。版號仍會出現兩種對不上的情況：
 
   - 版號相同但程式碼不同：改完忘了進版就重打包
-  - 版號不同但只有一邊更新：進了版卻只重打包 CLI，現場的 Web exe 仍是舊碼
+  - 工作區不乾淨時打包：產物裡有未 commit 的改動（hash 會帶 `-dirty`）
 
 版號只能表達「語意上是哪一版」，無法定位「究竟是哪次改動打包的」。
 `BUILD_HASH` 補的就是這段精度：打包當下把 git commit hash 烙進產物，
@@ -88,7 +88,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "5.5.1"
+__version__ = "5.5.2"
 
 # 前端靜態資源的 cache-busting 版號。目前與應用程式版本一致；
 # 若日後需要在不進主版號的情況下強制前端更新，可在此獨立調整。

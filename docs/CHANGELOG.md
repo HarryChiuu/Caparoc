@@ -2,6 +2,52 @@
 
 ---
 
+## [2026-12-01] 文件全面對齊程式碼；修正 CLI 設備資訊、通道編號等 5 個問題
+
+`src/version.py` 5.5.1 → **5.5.2**（PATCH：錯誤修正，未動前端靜態檔，API 欄位不變）。
+
+### 🐛 Bug
+
+- **CLI `device info` / `network info` 永遠回報「尚未連線」**。兩者檢查 `is_connected`，
+  但只有 Web 的 `connect()` 會設 `_connected`；CLI 的 `run()` 用 `with CIPDriver` 自管連線，
+  從未設這個旗標。改為連線成功後設 True、`run()` 開頭與連線失敗時清除。
+- **2／4 通道模組混插時，CLI 的通道編號與實際開關的通道對不上**。Web 與 `on`/`off`
+  用 `_ch_id_map` 的緊湊編號（跳過 nominal=0 的空槽），但 CLI 啟動時沒建地圖，
+  `s` 與額定電流訊息的 `#N` 又用等差公式 `(module-1)*4+ch`。例：M1 為 2 通道時，
+  `s` 把 M2.CH1 標成 #5，`on 5` 卻開到 M2.CH3。修正：
+  - CLI 啟動時讀一次狀態建立地圖（與 Web `connect()` 相同）
+  - 新增 `get_global_channel()`（反查）與 `get_channel_count()`（實際通道數），
+    `s`、`_channel_label()`、`init`/`verify` 的範圍檢查都改用它們
+  - `s` 對空槽顯示「— 空槽」，不再配編號
+  - `on`/`off` 補上範圍檢查與參數錯誤提示（原本超出範圍會算出不存在的模組）
+- **`web.ws_idle_shutdown = 0` 會立刻關機**。設定檔註解約定 0 = 停用，但程式直接
+  `sleep(0)` 後關閉伺服器。改為 `<= 0` 時不啟動倒數。
+- **demo 模式的「系統狀態」「連線設定」表格整片顯示「—」**。`/api/device/info` 與
+  `/api/device/network` 的 demo 分支回傳自訂的扁平欄位（`vendor`、`subnet`…），
+  前端讀的是 `identity.*`、`subnet_mask`。改為與真實回應同結構（識別值取自 EDS）。
+- **`tests/diagnostic_tools.py` 連不上設備**：`connect()` 建了 `CIPDriver` 卻沒 `open()`，
+  之後每個請求都 `CommError`。docstring 移除不存在的工具 6。
+
+### 🧹 雜項
+
+- 程式碼內的執行提示改為 `uv run python ...`、`uv sync`（取代 `python ...`、`pip install`）；
+  `web/app.py` docstring 的 uvicorn port 8000 → 8001；`src/version.py` 移除「Web 與 CLI
+  兩支 exe」的過時說明。
+
+### 📚 文件
+
+依 5.5.1 程式碼逐份核對並更新 README、docs/README、USER_GUIDE、WEB_UI_FEATURE_REFERENCE、
+PACKAGING_SOP、DIAGNOSTIC_TOOLS_GUIDE、CLI_PROGRAM_FLOW、NOMINAL_CURRENT_IMPLEMENTATION、
+DEVELOPMENT_NOTES、tests/manual/README：環境一律改為 uv（conda 已淘汰）、Web UI 改為現行 7 頁、
+API 參考補齊 35 個路由並更正 WebSocket 路徑、移除失效連結；被推翻的舊結論標為歷史而非刪除。
+
+### 🧪 測試
+
+`uv run pytest` → **203 passed**（+8：`test_channel_numbering.py` 6 項、demo 結構一致性 2 項）。
+以上修正皆未在實機驗證；CLI 通道編號與 `device info` 需接設備確認。
+
+---
+
 ## [2026-11-30] 新圖示：C 字電源環（網頁分頁與 exe 共用）
 
 `src/version.py` 5.5.0 → **5.5.1**（PATCH：只換圖示；換 `favicon.svg` 必須升版，

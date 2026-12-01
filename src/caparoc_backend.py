@@ -169,6 +169,22 @@ class CaparocBackend:
         channel = ((global_channel - 1) % self.channels_per_module) + 1
         return (module, channel)
 
+    def get_global_channel(self, module, channel):
+        """
+        get_module_and_channel() 的反查：(module, channel) → 全域通道編號。
+
+        與 Web UI 一致採緊湊編號（跳過空槽），2/4 通道混插時才不會出現
+        「s 顯示 #5，但 on 5 開到另一個通道」的錯位。地圖尚未建立時退回等差公式。
+        """
+        for gch, mc in self._ch_id_map.items():
+            if mc == (module, channel):
+                return gch
+        return (module - 1) * self.channels_per_module + channel
+
+    def get_channel_count(self):
+        """實際存在的通道數（已濾掉空槽）；地圖尚未建立時退回 get_total_channels()。"""
+        return len(self._ch_id_map) or self.get_total_channels()
+
     # ==================== 連線管理 ====================
 
     def _activate_connection_state(self, driver):
@@ -1093,7 +1109,7 @@ class CaparocBackend:
 
     def _channel_label(self, module, channel):
         """回傳 (人類可讀標籤, 全域通道編號)。多模組時標籤帶 M#.CH# 與 #全域編號。"""
-        global_ch = (module - 1) * self.channels_per_module + channel
+        global_ch = self.get_global_channel(module, channel)
         if self.module_count > 1:
             return f"M{module}.CH{channel} (#{global_ch})", global_ch
         return f"CH{global_ch}", global_ch
@@ -2043,9 +2059,16 @@ class CaparocBackend:
 
                 for ch in range(1, self.channels_per_module + 1):
                     base_offset = self.get_channel_offset(module, ch)
-                    global_ch = (module - 1) * self.channels_per_module + ch
+                    global_ch = self.get_global_channel(module, ch)
 
-                    if len(data) > base_offset + 2:
+                    if len(data) > base_offset + 2 and data[base_offset + 1] == 0:
+                        # nominal=0 是空槽（2 通道模組的 CH3/CH4）：不配編號，
+                        # 否則 #N 會和 on/off 用的緊湊編號錯開
+                        if module_count > 1:
+                            print(f"   M{module}.CH{ch}: — 空槽")
+                        else:
+                            print(f"   CH{ch}: — 空槽")
+                    elif len(data) > base_offset + 2:
                         status_byte = data[base_offset]
                         is_on     = bool(status_byte & 0x01)
                         w80       = bool(status_byte & 0x02)

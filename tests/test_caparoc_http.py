@@ -3,7 +3,7 @@
 caparoc_http 解析層單元測試（不需設備、不需網路）
 
 用法：
-  python tests/test_caparoc_http.py       # 直接跑，印 PASS / 總結
+  uv run python tests/test_caparoc_http.py       # 直接跑，印 PASS / 總結
   pytest tests/test_caparoc_http.py       # 若環境有 pytest 也能收
 
 Fixtures 為 192.168.50.111 的實機 capture（systeminfo 一份 + processdata「有載」一份，

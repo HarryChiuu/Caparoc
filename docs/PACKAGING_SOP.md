@@ -1,5 +1,7 @@
 # 打包 SOP — 在另一台主機上重建打包環境並產出執行檔
 
+> **最後更新**: 2026-12-01（對應 v5.5.1；環境管理自 2026-11-04 起為 uv）
+
 本文件給「手上有這個 repo、但機器上還沒有打包環境」的人照著做。
 開發機上已經建好環境的話，直接跳到各平台的「每次打包」那一節。
 
@@ -10,20 +12,40 @@
 > 因此**要哪個平台的產物，就必須在哪個平台上執行打包**（WSL2 與 Linux
 > container 都算 Linux）。原始碼不用改，改的只是「在哪裡跑打包指令」。
 
+**打包的是什麼**：只有 Web UI（進入點 `web/app.py`）。`packaging/caparoc.spec`
+用同一份 Analysis 產出兩支執行檔，差別只在有沒有 console 視窗，程式行為完全相同。
+CLI（`src/caparoc_controller.py`）**不打包**，需要時從原始碼以 `uv run` 執行。
+
+**相關檔案**
+
+| 檔案 | 作用 |
+|------|------|
+| `packaging/build.ps1` | Windows 一鍵打包腳本（含全部檢查），**建議唯一入口** |
+| `packaging/caparoc.spec` | PyInstaller 設定；產物檔名由 `src/version.py` 的 `__version__` 推導 |
+| `packaging/write_build_info.py` | 把當下 commit hash 寫進 `src/_build_info.txt`（打包前必跑） |
+| `packaging/make_icon.py` | 產生 `packaging/caparoc.ico` 與 `web/static/favicon.svg`（改圖示時才跑） |
+| `pyproject.toml` / `uv.lock` / `.python-version` | 相依套件與 Python 版本（3.13.18）的唯一來源 |
+| `requirements.txt` | 由 `uv export` 自動產生，只給無法安裝 uv 的機器備用（不含 dev 套件） |
+
 ---
 
 ## A. Windows 主機
 
-產物：`dist/Caparoc_controller.exe`（有 console，診斷用）、`dist/Caparoc_controller-quiet.exe`（無 console，現場交付用）。
+產物（檔名帶版號，例：5.5.1 → `Caparoc_controller_v5.5.1.exe`）：
+
+| 檔案 | 用途 |
+|------|------|
+| `dist/Caparoc_controller_v<版號>.exe` | 有 console，診斷用（看得到啟動訊息與 traceback） |
+| `dist/Caparoc_controller_v<版號>-quiet.exe` | 無 console，現場交付用（雙擊不跳黑視窗） |
 
 ### A-1. 首次建置環境（每台機器只做一次）
 
 **前置需求**
-- uv（Python 由 uv 自動下載，不需要先裝 Python 或 conda）
-- Git
-- Npcap（**選配**）—— 只有需要網卡列舉、PROFINET DCP 寫入設備 IP、新裝置 DHCP
-  救援這些 Layer 2 功能時才要裝。缺少時各呼叫點都有 `try/except ImportError`
-  退路，主功能不受影響。從 https://npcap.com 安裝。
+- uv（Python 由 uv 依 `.python-version` 自動下載，不需要先裝 Python）
+- Git（`write_build_info.py` 與 `build.ps1` 都會呼叫 git）
+- Npcap（**選配**）—— 只有需要網卡列舉（MAC／描述）、新裝置 DHCP 救援的 scapy sniff
+  退路這些 Layer 2 功能時才要裝（寫入設備 IP 走 CIP 0xF5，不需要 Npcap）。缺少時各呼叫點都有退路，主功能不受影響。
+  從 https://npcap.com 安裝。
 
 ```powershell
 # 1. 安裝 uv（裝完要重開終端機）
@@ -33,19 +55,30 @@ winget install --id=astral-sh.uv -e
 git clone <repo-url> Caparoc5
 cd Caparoc5
 
-# 3. 建立環境：下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝（含 pyinstaller）
+# 3. 建立環境：下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝
+#    （dev 群組預設一起裝：pyinstaller、pytest、ruff）
 uv sync
 
 # 4. 驗證環境（應全部通過；項數會隨測試增加而變動，以實際輸出為準）
 uv run pytest
 ```
 
-不能安裝 uv 的機器：安裝 Python 3.13 後，用 `uv export` 產生的 `requirements.txt` 建 venv：
+<details>
+<summary>不能安裝 uv 的機器（備用，不建議）</summary>
+
+`requirements.txt` 是 `uv export --no-dev` 產生的，**只有執行期相依**，
+打包與測試用的工具要另外裝，版本請對齊 `uv.lock`：
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m pip install pyinstaller==6.22.3 pytest==9.2.0
 ```
+
+`build.ps1` 需要 uv，這種環境只能走 A-2 的手動步驟，並把其中的 `uv run`
+換成 `.\.venv\Scripts\python -m`（例：`.\.venv\Scripts\python -m PyInstaller packaging/caparoc.spec --noconfirm`）。
+
+</details>
 
 ### A-2. 每次打包
 
@@ -53,16 +86,24 @@ py -3.13 -m venv .venv
 .\packaging\build.ps1
 ```
 
-**這是唯一建議的打包方式。** `build.ps1` 依序完成環境檢查（`uv sync --locked`）、DLL 檢查、
-前端進版檢查、工作區檢查、pytest、`write_build_info.py`、PyInstaller、
-以及產物驗證——底下 A-3 ~ A-6 描述的每一項它都會自動擋下。
+**這是唯一建議的打包方式。** `build.ps1` 依序執行 7 個步驟，任一步不符就中止：
+
+| 步驟 | 內容 |
+|------|------|
+| 1/7 檢查 uv 環境 | 確認有 uv；清掉殘留的 `VIRTUAL_ENV`／`CONDA_PREFIX`；`uv sync --locked`（lock 過期即失敗）；確認 Python 在專案 `.venv` 內 |
+| 2/7 檢查 DLL | 確認 `<python>\DLLs` 有 libffi／libssl／libcrypto |
+| 3/7 前端進版檢查 | `web/templates`、`web/static` 有未提交改動但 `src/version.py` 沒動 → 中止 |
+| 4/7 工作區檢查 | `git status` 不乾淨 → 中止（hash 會帶 `-dirty`） |
+| 5/7 測試 | `uv run pytest -q` |
+| 6/7 建置 | `write_build_info.py` → PyInstaller；輸出存到 `%TEMP%\caparoc-build-<時間>.log`，出現 `Library not found` 即中止 |
+| 7/7 驗證產物 | 兩支 exe 都存在、大小介於 5～60 MB；列出 `dist\` 內其他（舊版）exe 提醒勿交付錯檔 |
 
 參數：
 
 | 參數 | 用途 |
 |------|------|
 | `-SkipTests` | 略過 pytest（只在確定剛跑過時用） |
-| `-Force` | 工作區不乾淨或前端未進版時仍繼續（hash 會帶 `-dirty`） |
+| `-Force` | 工作區不乾淨或前端未進版時仍繼續（只降為警告，hash 會帶 `-dirty`） |
 
 <details>
 <summary>手動三步驟（腳本壞掉時的退路，不建議平常使用）</summary>
@@ -77,6 +118,10 @@ uv run pyinstaller packaging/caparoc.spec --noconfirm
 `Library not found`」這個檢查點——漏掉不會有任何錯誤，只會產出一支
 啟動即崩潰、或顯示錯誤 hash 的 exe。
 
+⚠️ 在 Windows PowerShell 5.1 裡不要寫成 `uv run pyinstaller ... 2>&1 | Tee-Object`：
+PyInstaller 的進度訊息走 stderr，5.1 會把每行包成錯誤紀錄，**成功的 build
+也會被報成失敗**。要留 log 就用 `cmd /c "... > build.log 2>&1"`（`build.ps1` 的做法）。
+
 </details>
 
 ### A-3. 🔴 一定要用專案 `.venv` 的 Python（`uv run`）
@@ -85,21 +130,34 @@ uv run pyinstaller packaging/caparoc.spec --noconfirm
 放在 `<python>\DLLs`，PyInstaller 預設就找得到；bz2／lzma／expat 已編進模組，
 不再有獨立 DLL。**不需要任何 PATH 設定**，也不需要啟用環境，一律 `uv run` 即可。
 
-> conda 時代這些 DLL 在 `<env>\Library\bin`，漏掉 PATH 就會被漏收（build 不失敗、
-> exe 啟動即 `ImportError: DLL load failed while importing _ssl`，2026-09-08 事故）。
-> 改用 uv 後此問題預期不再發生，**但需以實際打包的 exe 驗證**（見 A-6）。
-
-✅ **檢查點**（仍然保留）：build 輸出**完全沒有** `Library not found` 才算成功。
-`build.ps1` 會自動檢查，出現就中止。
-
 不要拿其他專案的 Python 或共用環境打包——它們不是依 `uv.lock` 建的，
 套件版本與測試過的不一致。
+
+✅ **檢查點**：build 輸出**完全沒有** `Library not found` 才算成功
+（`build.ps1` 會自動檢查，出現就中止）。若出現，代表某個 DLL 沒被收進去，
+exe 啟動時會報 `ImportError: DLL load failed while importing _ssl`。
+
+> 歷史：conda 時代（2026-11-04 改用 uv 之前）這些 DLL 在 `<env>\Library\bin`，
+> 漏設 PATH 就會被漏收——build 不失敗、exe 啟動即 ImportError（2026-09-08 事故）。
+> 這個檢查點就是當時留下的。
+
+**以下兩行警告屬正常，可忽略**（不含 `Library not found` 字樣，不會觸發中止）：
+
+```
+WARNING: Hidden import "tzdata" not found!
+WARNING: Library wpcap.dll required via ctypes not found
+```
+
+- `wpcap.dll` 是 scapy 的選配相依，由主機安裝的 Npcap 提供，不收進 exe；
+  執行期缺少時有退路。
+- `tzdata` 是 hook 的選配 hidden import，本專案沒有用到 `zoneinfo`。
 
 ### A-4. 🔴 為什麼要先跑 `write_build_info.py`
 
 spec 的 `datas` 會收 `src/_build_info.txt`，那是打包產物、不進版控，
 沒先產生的話 PyInstaller 會直接因找不到檔案而失敗。
-它讓 exe 知道自己是哪個 commit 打包的（見 `src/version.py`）。
+它記下 `git rev-parse --short HEAD`（工作區不乾淨時加上 `-dirty`），
+讓 exe 知道自己是哪個 commit 打包的（見 `src/version.py` 與 C 節）。
 
 ### A-5. 打包前的檢查清單
 
@@ -120,58 +178,76 @@ spec 的 `datas` 會收 `src/_build_info.txt`，那是打包產物、不進版�
 Get-ChildItem dist\*.exe | Select-Object Name, Length, LastWriteTime
 ```
 
-- 兩支檔案都在，大小各約 **21 MB**。
+- 兩支 `Caparoc_controller_v<版號>*.exe` 都在，大小各約 **21 MB**。
   > 若膨脹到 100 MB 以上，代表 spec 的 `excludes` 沒生效，scapy 把
-  > matplotlib／numpy／PIL／tkinter 一起拖進來了。
+  > matplotlib／numpy／PIL／tkinter 一起拖進來了（`build.ps1` 超過 60 MB 即中止）。
+- 檔名帶版號，新舊版不會互相覆蓋，`dist\` 會累積舊版 exe——**交付前確認拿的是
+  這次的版號**。
 
-實際啟動一次 `dist\Caparoc_controller.exe`（console 版），確認沒有 `ImportError`。
+實際啟動一次 `dist\Caparoc_controller_v<版號>.exe`（console 版），確認沒有
+`ImportError`，且畫面上顯示的版號與 hash 正確。
 
-> `wpcap.dll` 相關的警告屬正常，可忽略——那是 scapy 的選配相依，
-> 執行期缺少時有退路。
+### A-7. 程式圖示（只在改圖時需要）
+
+spec 的 `icon=` 指向 `packaging/caparoc.ico`，它與網頁的 `web/static/favicon.svg`
+都由 `packaging/make_icon.py` 從同一組幾何常數產生（不依賴 Pillow 等影像套件）：
+
+```powershell
+uv run python packaging/make_icon.py
+```
+
+- 要改圖就改這支腳本再重跑，**不要手改** `.ico` 或 `.svg`，否則分頁與 exe 圖示會不一致。
+- `favicon.svg` 屬於 `web/static`，重跑後記得進版（A-5 第一項）。
+- 換圖後檔案總管仍顯示舊圖是 Windows 的圖示快取，不是打包失敗；
+  把 exe 改名或複製到別的資料夾就會看到新圖。
 
 ---
 
 ## B. Linux 主機
 
-產物：`dist/Caparoc_controller`、`dist/Caparoc_controller-quiet`（ELF 執行檔，無副檔名）。
+產物：`dist/Caparoc_controller_v<版號>`、`dist/Caparoc_controller_v<版號>-quiet`
+（ELF 執行檔，無副檔名）。
 
 > ⚠️ **本專案目前尚未在 Linux 上實際驗證過。** 下列流程是依現有程式碼推導的，
 > 打包本身可行（spec 全用 `pathlib`／`SPECPATH`，沒有寫死 Windows 路徑或
 > `.exe` 副檔名），但**執行期有兩處已知的平台差異需要先處理**，見 B-4。
+> `build.ps1` 是 Windows 專用，Linux 上沒有對應腳本，A-5 的檢查要手動確認。
 
 ### B-1. 首次建置環境
 
 **前置需求**：uv、Git、`libpcap`（scapy 需要，對應 Windows 的 Npcap）
 
 ```bash
-# 1. 取得原始碼
-git clone <repo-url> Caparoc5
-cd Caparoc5
-
-# 2. 系統層相依（Debian/Ubuntu；其他發行版換成對應套件管理器）
+# 1. 系統層相依（Debian/Ubuntu；其他發行版換成對應套件管理器）
 sudo apt update
-sudo apt install -y git libpcap0.8 net-tools
+sudo apt install -y git curl libpcap0.8 net-tools
 #   libpcap0.8 —— scapy 的 Layer 2 功能需要
 #   net-tools  —— 提供 arp 指令；很多新版發行版預設不裝（見 B-4）
 
-# 3. 安裝 uv（若尚未安裝）
+# 2. 安裝 uv（裝完重開 shell 或依提示 source 環境）
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# 4. 建立環境：下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝（含 pyinstaller）
+# 3. 取得原始碼
+git clone <repo-url> Caparoc5
+cd Caparoc5
+
+# 4. 建立環境：下載 Python 3.13.18、建立 .venv、依 uv.lock 安裝（含 dev 群組的 pyinstaller）
 uv sync
 
 # 5. 驗證環境
 uv run pytest
 ```
 
-不能安裝 uv 的話用 venv 也可以（`requirements.txt` 由 `uv export` 產生）：
+不能安裝 uv 的話用 venv 也可以（與 A-1 備用做法相同，版本對齊 `uv.lock`）：
 
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-pip install "pyinstaller>=6.22.2"
+pip install pyinstaller==6.22.3 pytest==9.2.0
 ```
+
+之後 B-2 的 `uv run` 換成在已啟用的 venv 裡直接執行 `python` / `pyinstaller`。
 
 ### B-2. 每次打包
 
@@ -181,19 +257,20 @@ uv run python packaging/write_build_info.py
 uv run pyinstaller packaging/caparoc.spec --noconfirm
 ```
 
-指令與 Windows 完全相同，只有 shell 換成 bash。
+指令與 Windows 的手動步驟完全相同，只有 shell 換成 bash。
 一律用 `uv run`，確保抓的是專案 `.venv` 裡的 `.so`，而非系統 Python 的。
+`--locked` 讓 `uv.lock` 過期時直接失敗，而不是悄悄改 lock。
 
 ### B-3. 產物驗證
 
 ```bash
 ls -lh dist/
-./dist/caparoc          # 直接執行，確認沒有 ImportError
+./dist/Caparoc_controller_v<版號>     # 直接執行，確認沒有 ImportError
 ```
 
-> **`Caparoc_controller-quiet` 在 Linux 上沒有意義。** spec 裡 `console=False` 是
+> **`-quiet` 版在 Linux 上沒有意義。** spec 裡 `console=False` 是
 > Windows／macOS 的「雙擊不跳黑視窗」開關；Linux 從終端機執行本來就看得到
-> stdout。兩支產物在 Linux 上行為實質相同，交付時給 `dist/caparoc` 即可。
+> stdout。兩支產物在 Linux 上行為實質相同，交付時給不帶 `-quiet` 的那支即可。
 
 ### B-4. ⚠️ Linux 上的已知行為差異（打包不會報錯，但功能會靜默失效）
 
@@ -202,24 +279,25 @@ ls -lh dist/
 
 **1. ARP 後援探索會找不到裝置**
 
-`src/caparoc_ip_core.py:304` 的 `arp_table()` 解析的是 Windows `arp -a` 的欄位
-排列。Linux 的 `arp -a` 輸出格式不同（`hostname (ip) at mac ...`），現有的
-`parts[0], parts[1]` 取法會全部被 `is_valid_ip()` 濾掉，回傳空 list。
+`src/caparoc_ip_core.py` 的 `arp_table()`（docstring 明寫「僅適用 Windows」）
+取每行的 `parts[0], parts[1]` 當 IP 與 MAC，這是 Windows `arp -a` 的欄位排列。
+Linux 的 `arp -a` 輸出格式不同（`hostname (ip) at mac ...`），每一行都會被
+`is_valid_ip()`／MAC 格式檢查濾掉，回傳空 list。
 
-程式碼本身有容錯（`FileNotFoundError` → 回空 list），所以**不會噴錯，只會
+程式碼本身有容錯（沒有 `arp` 指令 → 回空 list），所以**不會噴錯，只會
 安靜地找不到裝置**。要支援的話得補 Linux 的解析分支，或改用 `ip neigh`。
 
 **2. scapy 的 Layer 2 功能需要權限**
 
-網卡列舉、PROFINET DCP 寫入設備 IP、DHCP 救援都走 raw socket，
+網卡列舉、DHCP 救援的 sniff 都走 raw socket，
 Linux 上需要 root 或 `CAP_NET_RAW`：
 
 ```bash
 # 擇一：授予 capability（較安全，不用每次 sudo）
-sudo setcap cap_net_raw,cap_net_admin+eip ./dist/caparoc
+sudo setcap cap_net_raw,cap_net_admin+eip ./dist/Caparoc_controller_v<版號>
 
 # 或直接用 sudo 執行
-sudo ./dist/caparoc
+sudo ./dist/Caparoc_controller_v<版號>
 ```
 
 沒給權限時各呼叫點會走 `try/except` 退路——一樣是**靜默降級**，
@@ -229,14 +307,17 @@ sudo ./dist/caparoc
 
 ## C. 兩平台共通：版號與 commit hash 的關係
 
-- `__version__`（`src/version.py`）是**手寫**的，代表「語意上是哪一版」。
+- `__version__`（`src/version.py`）是**手寫**的，代表「語意上是哪一版」，
+  也決定產物檔名與前端資源的快取鍵。
 - `BUILD_HASH` 由 `write_build_info.py` 在打包當下烙進產物，代表
   「究竟是哪次改動打包的」。
 
-兩者都需要，是因為 Web 與 CLI 是兩個各自獨立打包的執行檔，可能在不同 commit
-上被打包出去——版號相同但程式碼不同（改完忘了進版就重打包），或版號不同但
-只有一邊更新，都是實際會發生的情況。現場回報問題時靠 hash 精確還原程式碼。
+兩者都需要，是因為版號不會自己跟著程式碼變：改完忘了進版就重打包，
+就會出現「版號相同但程式碼不同」的兩支 exe；臨時改個參數就打包，產物則對不上
+任何 commit（hash 會帶 `-dirty`）。現場回報問題時靠 hash 精確還原程式碼。
 
 `src/_build_info.txt` 在 `.gitignore` 裡，打包後不會被清掉，連 `git status`
 都看不到它。開發模式下 `version.py` 刻意**不讀**這個檔案而是即時問 git，
 就是為了避免「打包過一次之後，開發模式的 hash 永遠凍結在當時」。
+打包後的 exe 則相反：只讀內嵌的 `_build_info.txt`（spec 把它收在 `_MEIPASS` 根目錄），
+不碰 git。

@@ -591,6 +591,8 @@ class CaparocController(CaparocBackend):
 
 # ========== 主程式入口 ==========
     def run(self):
+        # reconnect 會重新呼叫 run()：先清掉上一輪的連線旗標，避免沿用已關閉的 driver
+        self._connected = False
         self.logger.info(f"CAPAROC PM EIP Controller v{APP_VERSION} 啟動", extra={'log_module': 'CLI'})
         print(f"🚀 CAPAROC PM EIP Controller v{APP_VERSION}")
         print(f"   預設連線 IP: {self.device_ip}")
@@ -673,12 +675,17 @@ class CaparocController(CaparocBackend):
                 
                 # 儲存模組數量到實例變數（供後續動態使用）
                 self.module_count = status['module_count']
-                
+
+                # 讀一次狀態建立 _ch_id_map（緊湊編號、跳過空槽），與 Web 的
+                # connect() 相同。沒有它的話 on/off/init/verify 會退回等差公式，
+                # 2/4 通道混插時編號與 `s`、Web UI 對不上。
+                self._read_current_status()
+
                 # 顯示檢查結果
                 print(f"\n📊 系統狀態:")
                 print(f"   電壓: {status['voltage']:.2f} V")
                 print(f"   總電流: {status['total_current']:.2f} A")
-                print(f"   模組數量: {status['module_count']} 個 ({self.get_total_channels()} 通道)")
+                print(f"   模組數量: {status['module_count']} 個 ({self.get_channel_count()} 通道)")
                 print(f"   狀態位元組: 0x{status['global_status_byte']:02X}")
                 
                 # 顯示錯誤訊息
@@ -734,6 +741,11 @@ class CaparocController(CaparocBackend):
                 
                 # 啟動心跳機制（保持連線活躍）
                 self._start_heartbeat(driver)
+
+                # CLI 用 with CIPDriver 自管連線，不走 backend.connect()，
+                # 須自行設旗標——否則 is_connected 恆為 False，
+                # device info / network info 會一律回報「尚未連線」。
+                self._connected = True
                 
                 # 只在第一次連線時顯示幫助信息
                 if not self.help_shown:
@@ -801,8 +813,8 @@ class CaparocController(CaparocBackend):
                                 current_amps = int(parts[2])
                                 
                                 # 檢查通道範圍
-                                if global_ch < 1 or global_ch > self.get_total_channels():
-                                    print(f"⚠️  通道編號超出範圍 (1-{self.get_total_channels()})")
+                                if global_ch < 1 or global_ch > self.get_channel_count():
+                                    print(f"⚠️  通道編號超出範圍 (1-{self.get_channel_count()})")
                                     continue
                                 
                                 # 檢查電流範圍
@@ -827,7 +839,7 @@ class CaparocController(CaparocBackend):
                             # 驗證通道額定電流
                             try:
                                 ch = int(cmd.split()[1])
-                                if 1 <= ch <= self.get_total_channels():
+                                if 1 <= ch <= self.get_channel_count():
                                     module, channel = self.get_module_and_channel(ch)
                                     actual = self._read_nominal_current(module, channel, verbose=True)
                                     if actual is not None:
@@ -838,20 +850,24 @@ class CaparocController(CaparocBackend):
                                     else:
                                         print(f"❌ 無法讀取 CH{ch} 的額定電流")
                                 else:
-                                    print(f"⚠️  通道編號超出範圍 (1-{self.get_total_channels()})")
+                                    print(f"⚠️  通道編號超出範圍 (1-{self.get_channel_count()})")
                             except (ValueError, IndexError):
                                 print("⚠️  用法: verify <通道編號>")
                         
-                        elif cmd.startswith('on '):
+                        elif cmd.startswith('on ') or cmd.startswith('off '):
                             self._update_activity()
-                            global_ch = int(cmd.split()[1])
+                            try:
+                                global_ch = int(cmd.split()[1])
+                            except (ValueError, IndexError):
+                                print("⚠️  用法: on <通道編號> / off <通道編號>")
+                                continue
+                            # 以前沒有範圍檢查：超出時等差公式會算出不存在的模組，
+                            # 寫進 Output Assembly 的錯誤位置
+                            if global_ch < 1 or global_ch > self.get_channel_count():
+                                print(f"⚠️  通道編號超出範圍 (1-{self.get_channel_count()})")
+                                continue
                             _mod, _ch = self.get_module_and_channel(global_ch)
-                            self.set_channel(_mod, _ch, True)
-                        elif cmd.startswith('off '):
-                            self._update_activity()
-                            global_ch = int(cmd.split()[1])
-                            _mod, _ch = self.get_module_and_channel(global_ch)
-                            self.set_channel(_mod, _ch, False)
+                            self.set_channel(_mod, _ch, cmd.startswith('on '))
                         elif cmd in ('device info', 'device', 'devinfo'):
                             self._update_activity()
                             self.show_device_info()
@@ -917,6 +933,7 @@ class CaparocController(CaparocBackend):
         
         except Exception as e:
             # 處理 CIPDriver 連線失敗
+            self._connected = False
             print(f"\n❌ 裝置連線失敗!")
             self.logger.error(f"連線失敗（例外）: {self.device_ip} - {str(e)}", extra={'log_module': 'CONN', 'ip': self.device_ip})
             print(f"   IP 位址: {self.device_ip}")

@@ -3,7 +3,7 @@
 主控台編碼防護測試（不需設備、不需網路）
 
 用法：
-  python tests/test_console_encoding.py     # 直接跑，印 PASS / 總結
+  uv run python tests/test_console_encoding.py     # 直接跑，印 PASS / 總結
   pytest tests/test_console_encoding.py     # 純 assert 函式，pytest 也能收
 
 ── 為什麼需要這支測試 ──────────────────────────────────────────────
@@ -13,7 +13,7 @@
 
 致命之處在於這些 print 多半在 `try` 內，例外會被 `except Exception` 當成
 「操作失敗」吞掉。2026-09-03 實測：設備 ping 通、CIP 直連成功，但
-`python web/app.py > run.log` 啟動時 `connect()` 回報失敗，log 只有
+`uv run python web/app.py > run.log` 啟動時 `connect()` 回報失敗，log 只有
 
     [ERROR] [CONN] connect() 例外: 'cp950' codec can't encode character '\u274c'
 

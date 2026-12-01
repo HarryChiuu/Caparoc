@@ -1,6 +1,15 @@
 # 額定電流修改功能實作指南
 
+> **最後更新**: 2026-12-01（對照程式版本 5.5.1 校正）
+>
+> ⚠️ **閱讀順序**：本文件前半段（「問題分析」到「總結」）記錄的是 2025-11 以
+> **Config Assembly Read-Modify-Write** 為主的實作與其除錯過程，具歷史參考價值。
+> **現行程式已改為以 Class 0x0F Parameter Object 為主要寫入路徑**，Config Assembly
+> 只在 0x0F 寫入失敗時作為回退。現行行為以下方〈[目前實作（v5.5.1）](#目前實作v551)〉為準，
+> 程式碼為唯一真相來源（`src/caparoc_backend.py`）。
+
 ## 📋 目錄
+- [目前實作（v5.5.1）](#目前實作v551)
 - [概述](#概述)
 - [問題分析](#問題分析)
 - [解決方案](#解決方案)
@@ -17,10 +26,119 @@
 
 ---
 
+## 目前實作（v5.5.1）
+
+### 方法一覽（`CaparocBackend`）
+
+| 方法 | 用途 |
+|------|------|
+| `set_nominal_current(module, channel, amps, verify=True)` | 單一通道設定（CLI `init`、Web `POST /api/channel/{id}/nominal`） |
+| `set_nominal_current_batch(targets, verify=True)` | 多通道設定，先全部寫入再統一驗證（Web `POST /api/channels/nominal`） |
+| `_validate_nominal_args(module, channel, amps)` | 參數驗證，合法回 `None`，否則回錯誤字串 |
+| `_write_nominal_current(...)` | 只寫入不驗證：Class 0x0F 為主，失敗回退 Config Assembly |
+| `_get_nominal_param_instance(module, channel)` | 計算 Class 0x0F 的 instance |
+| `_read_nominal_current(module, channel, verbose=False)` | 從 Input Assembly 讀回額定電流（CLI `verify` 用 `verbose=True`） |
+| `_nominal_from_assembly(data, module, channel)` | 從整份 Input Assembly 取出指定通道的額定值 |
+| `_load_module_ranges()` | 經 HTTP `/webif/systeminfo` 取模組型號 → 每模組可調範圍、固定額定型號 |
+| `_probe_nominal_writable(module)` / `_probe_all_modules(force=False)` | 探測模組是否接受 CIP 額定電流寫入，結果快取 |
+
+### 有效範圍
+
+驗證順序（`_validate_nominal_args`）：
+
+1. `driver` 已建立；`module` 1-16；`channel` 1 ~ `channels_per_module`（4）
+2. **固定額定型號**（例如 `E1 12-24DC/16A`，`get_module_fixed_nominal()` 有值）→ 直接拒絕，提示需更換為可調型模組
+3. **每模組範圍**（`get_module_nominal_range()`，由型號名稱的 `/lo-hiA` 解析而來）→ 以此範圍驗證
+4. 取不到型號時退回**全域範圍**：`config/config.json` 的 `nominal_current.min` / `nominal_current.max`（預設 **1 / 20 A**，`app_config.nominal_range()`）
+
+```json
+"nominal_current": { "min": 1, "max": 20 }
+```
+
+- 全域範圍同時供 CLI `init` 的前置檢查、Web API 的 422 檢查與前端輸入欄（`GET /api/config/limits`）使用。
+- HTTP 讀不到型號（逾時、韌體無此端點）時**靜默降級**為全域範圍，不阻斷設定。
+- 額定電流一律為**整數安培**（`bytes([amps])`；批次路徑先 `int(round(amps))`）。
+- ⚠️ CLI 不呼叫 `connect()`，因此**不會**載入每模組範圍、也不會探測 read-only 模組，CLI `init` 只套用全域範圍。
+
+### 寫入路徑
+
+**主要路徑：Class 0x0F Parameter Object**
+
+```python
+instance = 5 + ((module - 1) * 4 + (channel - 1)) * 3 + 1   # _get_nominal_param_instance
+self._cip_set(0x0F, instance, 1, bytes([current_amps]))       # Set Attribute Single, attr 1, connected=True
+```
+
+每個通道在 Parameter Object 中佔 3 個 instance：`[Lock, Nominal, Status]`；前 5 個 instance 為全域參數
+（inst 1 參數鎖定、2 介面鎖定、3 循序啟動延遲、4 運作模式，`get_device_info()` 有讀取；inst 5 保留）。
+
+| 通道 | instance |
+|------|----------|
+| M1.CH1 | 6 |
+| M1.CH2 | 9 |
+| M1.CH3 | 12 |
+| M1.CH4 | 15 |
+| M2.CH1 | 18 |
+
+**回退路徑：Config Assembly (0x66) Read-Modify-Write**
+
+0x0F 寫入失敗時才走。整段讀→改→寫在**同一次持有 `_cip_lock`** 內完成（不可改用各自上鎖的
+`_cip_get`／`_cip_set`，中間會有空隙讓其他執行緒插入，導致過期快照被整份寫回）：
+
+```python
+offset_current = self.get_config_channel_offset(module, channel)
+offset_status  = offset_current + 2
+config_data[offset_current] = current_amps
+config_data[offset_status]  = 2          # No Change
+for m in range(1, 17):
+    for ch in range(1, 5):
+        co = self.get_config_channel_offset(m, ch)
+        # 只處理「已設定額定（> 0）且 Status == 0」的通道
+        if co + 2 < len(config_data) and config_data[co] > 0 and config_data[co + 2] == 0:
+            config_data[co + 2] = 2
+```
+
+### 驗證流程
+
+```
+set_nominal_current()
+ ├─ _validate_nominal_args() → 錯誤則印出並 return False
+ ├─ _read_nominal_current()  → 印出「⚠️ 變更警告: CHx 目前為 YA，修改設定為 ZA」
+ ├─ _write_nominal_current() → False 則 return False
+ └─ verify=True:
+      for attempt in 1.._NOMINAL_VERIFY_ATTEMPTS (6):
+          sleep(_NOMINAL_VERIFY_INTERVAL = 0.5)
+          讀 Input Assembly，offset = get_channel_offset(module, channel) + 1
+          相符 → 「✅ 變更成功 … (耗時: N.Ns)」，寫 INFO log，return True
+      逾時 → 印驗證警告（建議 `verify <ch>`）並寫 WARNING log，**仍 return True**
+```
+
+`set_nominal_current_batch()` 的差異：先把所有通道寫完，驗證時每 0.5 秒只讀**一次** Input Assembly
+並檢查全部待驗證通道（8 通道最壞約 3 秒，而非 8 × 3 秒）。回傳
+`{'ok', 'fail', 'results': [{module, channel, amps, ok, actual, error}, ...]}`；
+Web 端點會先略過 `is_module_nominal_readonly()` 的模組並回報 `skipped`。
+
+### read-only 模組探測
+
+部分模組（例如硬體旋鈕未轉到 **RC** 遠端模式，或其他硬體限制）不接受 CIP 寫入。`connect()`（Web）在連線時：
+
+1. `_read_current_status()` 先建立 `_ch_id_map`
+2. `_load_module_ranges()` 讀取型號
+3. `_probe_all_modules()`：
+   - 快取鍵 `_probe_cache_key()`：Identity 序號 `sn:<serial>`，讀不到退回 `ip:<ip>`
+   - 快取檔 `config/nominal_probe_cache.json`（`paths.CONFIG_DIR`，打包後位於 exe 旁）
+   - 只有「無快取紀錄」「模組數與快取不符」「`force=True`」才實際探測
+   - `_probe_nominal_writable()`：對模組第一個實體通道寫入 nominal ± 1 → 0.8 秒後讀回 →
+     `finally` 一定還原原值（還原失敗記 ERROR）
+   - ⚠️ **破壞性探測**：會短暫改變真實設備的額定電流
+4. Web 的 `POST /api/device/reprobe-nominal` 以 `force=True` 強制重測（更換模組但總數不變時使用）
+
+---
+
 ## 概述
 
 ### 功能目標
-實作安全可靠的額定電流修改功能，允許用戶動態調整通道的電流保護閾值（1-10A），而不影響其他通道的運作狀態。
+實作安全可靠的額定電流修改功能，允許用戶動態調整通道的電流保護閾值（範圍見上方〈有效範圍〉；本節撰寫時為 1-10A），而不影響其他通道的運作狀態。
 
 ### 實作日期
 2025年11月19日 - 2025年11月25日
@@ -67,7 +185,7 @@ Byte 5: Reserved (USINT)
 
 **Body (每個通道 3 bytes)**
 ```
-Byte 0: Nominal Current (USINT, 1-10A)
+Byte 0: Nominal Current (USINT, A)
 Byte 1: Programming Lock (USINT)
 Byte 2: Status (USINT) ⚠️ 關鍵！
 ```
@@ -83,6 +201,9 @@ Byte 2: Status (USINT) ⚠️ 關鍵！
 ---
 
 ## 解決方案
+
+> 📌 以下為 Config Assembly 路徑的設計，現行程式中它是 `_write_nominal_current()` 的**回退路徑**
+> （Class 0x0F 寫入失敗時才走），且整段 Read-Modify-Write 持有 `_cip_lock`。
 
 ### 核心策略：Read-Modify-Write + Status Byte Protection
 
@@ -107,12 +228,12 @@ struct.pack_into('<B', config_data, offset_current, current_amps)
 struct.pack_into('<B', config_data, offset_status, 2)
 
 # 進階保護：遍歷所有通道，確保沒有意外的 0
+# （現行程式只處理「額定 > 0」的已設定通道，見〈目前實作〉）
 for m in range(1, 17):
     for ch in range(1, 5):
-        ch_status_offset = get_config_channel_offset(m, ch) + 2
-        if ch_status_offset < len(config_data):
-            if config_data[ch_status_offset] == 0:
-                struct.pack_into('<B', config_data, ch_status_offset, 2)
+        co = get_config_channel_offset(m, ch)
+        if co + 2 < len(config_data) and config_data[co] > 0 and config_data[co + 2] == 0:
+            config_data[co + 2] = 2
 ```
 
 #### 步驟 3: Write（寫回完整配置）
@@ -158,7 +279,11 @@ def get_config_channel_offset(self, module, channel):
     return channel_offset
 ```
 
-### 2. 設定額定電流（完整版）
+### 2. 設定額定電流（2025-11 Config Assembly 版本，歷史）
+
+> ⚠️ 以下是當時的寫法。現行 `set_nominal_current()` 已拆成
+> `_validate_nominal_args()` → `_write_nominal_current()`（Class 0x0F 為主、Config Assembly 回退）→ 輪詢驗證，
+> 見〈[目前實作（v5.5.1）](#目前實作v551)〉。
 
 ```python
 def set_nominal_current(self, module, channel, current_amps, verify=True):
@@ -226,33 +351,27 @@ def set_nominal_current(self, module, channel, current_amps, verify=True):
 ### 3. 驗證額定電流
 
 ```python
-def _verify_nominal_current(self, driver, module, channel):
-    """
-    從 Input Assembly 讀取實際額定電流值
-    """
-    try:
-        response = driver.generic_message(
-            service=0x0E,
-            class_code=0x04,
-            instance=self.input_instance,  # 0x65
-            attribute=3,
-            connected=False
-        )
-        
-        if response and hasattr(response, 'value'):
-            data = response.value
-            offset = self.get_channel_offset(module, channel)
-            
-            if len(data) > offset + 1:
-                # Byte 1: Nominal current
-                nominal_current = data[offset + 1]
-                return int(nominal_current)
-        
+def _read_input_assembly(self, connected=False):
+    # 0x04 / 0x65 / attr 3，走 _cip_get（內建 _cip_lock）
+    return self._cip_get(0x04, self.input_instance, 3, connected=connected)
+
+def _nominal_from_assembly(self, data, module, channel):
+    """從整份 Input Assembly 取出指定通道的額定電流（A）。"""
+    if data is None:
         return None
-        
-    except Exception as e:
-        return None
+    offset = self.get_channel_offset(module, channel)
+    if len(data) > offset + 1:
+        return int(data[offset + 1])     # 通道區塊 Byte 1 = Nominal current
+    return None
+
+def _read_nominal_current(self, module, channel, verbose=False):
+    data = self._read_input_assembly()
+    value = self._nominal_from_assembly(data, module, channel)
+    # verbose=True（CLI verify）時額外印出該通道區塊的原始位元組
+    return value
 ```
+
+（舊名 `_verify_nominal_current(driver, module, channel)` 已不存在。）
 
 ---
 
@@ -309,6 +428,8 @@ for m in range(1, 17):
 2. **確保全域保護**：不只是目標通道，所有通道都受保護
 3. **降低風險**：即使邏輯有 bug，也不會關閉正在運作的通道
 
+> 現行程式的條件是 `config_data[co] > 0 and config_data[co + 2] == 0`——額定為 0 的空槽不動。
+
 ---
 
 ## 控制額定電流方法
@@ -334,7 +455,7 @@ CAPAROC 設備支援兩種額定電流控制方法：手動控制（設備按鈕
 3. **調整電流值**
    - 按 **+** 按鈕：增加 0.5A
    - 按 **-** 按鈕：減少 0.5A
-   - 範圍：1A - 10A
+   - 範圍：依模組型號（撰寫時的模組為 1A - 10A）
    - 顯示：LED 顯示當前設定值
 
 4. **確認設定**
@@ -370,46 +491,46 @@ CAPAROC 設備支援兩種額定電流控制方法：手動控制（設備按鈕
 
 1. **啟動控制程式**
    ```bash
-   # 進入專案目錄
-   cd c:\Users\harry\Project\Caparoc5
-   
-   # 啟動控制器
-   python src/caparoc_controller.py
+   # 於專案根目錄
+   uv run python src/caparoc_controller.py
    ```
 
 2. **設定額定電流**
    ```bash
-   # 語法: init <通道編號> <電流值(1-10A)>
-   🎮 > init 1 4      # 設定 CH1 為 4A
-   🎮 > init 2 6      # 設定 CH2 為 6A
-   🎮 > init 3 8      # 設定 CH3 為 8A
-   🎮 > init 4 10     # 設定 CH4 為 10A
+   # 語法: init <通道編號> <電流值>（範圍見 config/config.json 的 nominal_current，預設 1-20A）
+   > init 1 4      # 設定 CH1 為 4A
+   > init 2 6      # 設定 CH2 為 6A
+   > init 3 8      # 設定 CH3 為 8A
+   > init 4 10     # 設定 CH4 為 10A
    ```
 
 3. **驗證設定**
    ```bash
    # 方法 1: 使用 verify 命令
-   🎮 > verify 1
+   > verify 1
    ✅ CH1 額定電流: 4A
-   
+
    # 方法 2: 使用 status 命令查看所有通道
-   🎮 > s
+   > s
    ```
 
+   Web UI 的「通道設定」頁也可單筆或批次設定（批次走 `set_nominal_current_batch()`）。
+
 **技術說明：**
-- 使用 **Config Assembly Read-Modify-Write** 方法
-- 採用 **Status Byte = 2 (No Change)** 保護機制
+- 主要以 **Class 0x0F Parameter Object** 寫入；失敗時回退 **Config Assembly Read-Modify-Write**
+- 回退路徑採用 **Status Byte = 2 (No Change)** 保護機制
 - 只修改目標通道的額定電流值
 - 不影響其他通道的開關狀態
 - 設定立即生效並永久保存
 
 **注意事項：**
 - ✅ 設定時通道可保持開啟（不會關閉）
-- ✅ 支援批次設定多個通道
+- ✅ 支援批次設定多個通道（Web UI）
 - ✅ 設定立即生效，斷電後保持
 - ✅ 可整合到自動化測試流程
 - ⚠️ 需要 EtherNet/IP 網路連線
-- ⚠️ 需要安裝 Python 環境和 pycomm3 套件
+- ⚠️ 需要 `uv sync` 建好的開發環境，或使用打包好的 exe
+- ⚠️ 模組需允許遠端設定（read-only 模組見〈目前實作〉的探測說明）
 
 ### 方法比較
 
@@ -432,32 +553,39 @@ CAPAROC 設備支援兩種額定電流控制方法：手動控制（設備按鈕
 **使用 verify 命令：**
 ```bash
 # 啟動控制程式
-python src/caparoc_controller.py
+uv run python src/caparoc_controller.py
 
-# 驗證通道額定電流
-🎮 > verify 1
+# 驗證通道額定電流（verify 會額外印出 Input Assembly 原始位元組）
+> verify 1
+       [驗證Debug] Input Assembly offset 6:
+                   Byte 0 (status): 0x00
+                   Byte 1 (nominal): 4A
+                   Byte 2: 0x00
+                   Byte 3: 0x00
 ✅ CH1 額定電流: 4A
-
-🎮 > verify 2
-✅ CH2 額定電流: 6A
 ```
 
 **使用 status 命令：**
 ```bash
-🎮 > s
+> s
 
-============================================================
-  📊 系統狀態
-============================================================
-  模組數量: 1 個 (4 通道)
-  系統電壓: 24.18 V
-  總電流:   2.35 A
-------------------------------------------------------------
-  CH1: ⚫ OFF |   0.00 A / 4.0 A   ← 額定電流 4A
-  CH2: ⚫ OFF |   0.00 A / 6.0 A   ← 額定電流 6A
-  CH3: ⚫ OFF |   0.00 A / 10.0 A  ← 額定電流 10A
-  CH4: ⚫ OFF |   0.00 A / 20.0 A  ← 額定電流 20A
-============================================================
+📊 讀取設備狀態...
+
+🌐 全域系統狀態:
+   ✅ 正常
+
+📊 系統參數:
+   電壓: 24.18 V
+   全域總電流: 0.00 A  (設備報告)
+   模組數量: 1 個
+
+📊 通道狀態:
+   ────────────────────────────────────────
+   CH1: ⚫ 關  0.00A / 4A  (0%)     ← 額定電流 4A
+   CH2: ⚫ 關  0.00A / 6A  (0%)     ← 額定電流 6A
+   CH3: ⚫ 關  0.00A / 8A  (0%)
+   CH4: ⚫ 關  0.00A / 10A  (0%)
+   ────────────────────────────────────────
 ```
 
 ### 選擇建議
@@ -521,7 +649,18 @@ s
 - ✅ CH3 保持開啟
 - ✅ CH4 保持關閉
 
-**實際結果：**
+**實際結果（現行程式輸出）：**
+```
+[額定電流設定] CH2
+⚠️  變更警告: CH2 目前為 4A，修改設定為 8A
+   [0x0F] instance=9，寫入 8A
+   [0x0F] write_error=None
+
+[驗證] 等待設備應用配置...
+✅ 變更成功: CH2 目前為 8A (耗時: 0.5s)
+```
+
+**2025-11 Config Assembly 版本的輸出（歷史）：**
 ```
 [額定電流設定] CH2
    目標電流: 8A
@@ -572,9 +711,12 @@ verify 1
 **輸出：**
 ```
 [額定電流設定] CH1
-   ...
-   [驗證] 等待設備應用設定...
-   ✅ 驗證成功: 5A
+⚠️  變更警告: CH1 目前為 4A，修改設定為 5A
+   [0x0F] instance=6，寫入 5A
+   [0x0F] write_error=None
+
+[驗證] 等待設備應用配置...
+✅ 變更成功: CH1 目前為 5A (耗時: 0.5s)
 ```
 
 ---
@@ -583,7 +725,14 @@ verify 1
 
 ### ✅ 推薦做法
 
-**1. 使用 Read-Modify-Write**
+**0. 優先走 Class 0x0F，並先驗證參數**
+```python
+# ✅ 正確：一律經 set_nominal_current() / set_nominal_current_batch()，
+#    不要自行呼叫 _write_nominal_current() 跳過 _validate_nominal_args()
+backend.set_nominal_current(module, channel, amps)
+```
+
+**1. 使用 Read-Modify-Write（Config Assembly 回退路徑；整段持 `_cip_lock`）**
 ```python
 # ✅ 正確：先讀取、修改、再寫回
 response = read_config()
@@ -612,9 +761,9 @@ for m in range(1, 17):
 
 **4. 驗證設定結果**
 ```python
-# ✅ 正確：設定後驗證
-set_nominal_current(1, 1, 5)
-actual = verify_nominal_current(1, 1)
+# ✅ 正確：設定後驗證（set_nominal_current 預設 verify=True 已會輪詢）
+backend.set_nominal_current(1, 1, 5)
+actual = backend._read_nominal_current(1, 1)
 assert actual == 5
 ```
 
@@ -648,11 +797,12 @@ instance = 0x66  # 或 self.config_instance
 
 在提交程式碼前，請確認：
 
-- [ ] 使用 Read-Modify-Write 流程
+- [ ] 寫入經由 `_validate_nominal_args()`（模組範圍 / 固定額定 / config 全域範圍）
+- [ ] 主要路徑 Class 0x0F instance 由 `_get_nominal_param_instance()` 計算
+- [ ] Config Assembly 回退：Read-Modify-Write 全程持 `_cip_lock`
 - [ ] Status Byte 設為 2 (No Change)
-- [ ] 遍歷所有通道進行保護
+- [ ] 遍歷所有已設定通道進行保護
 - [ ] 正確使用 Config Assembly (0x66)
-- [ ] 參數範圍檢查（1-10A）
 - [ ] 錯誤處理完善
 - [ ] 添加驗證機制
 - [ ] 提供清晰的用戶提示
@@ -669,6 +819,8 @@ instance = 0x66  # 或 self.config_instance
 
 **Class Code:**
 - `0x04` - Assembly Object
+- `0x0F` - Parameter Object（額定電流主要寫入路徑；attr 1 = 參數值）
+- `0x01` - Identity Object（序號作為探測快取鍵）
 
 **Instances:**
 - `0x64` - Output Assembly (控制開關)
@@ -749,6 +901,23 @@ time.sleep(1.0)  # 增加等待時間
 instance = 0x66  # 不是 0x01
 ```
 
+### 問題 4: 模組不接受遠端設定（read-only）
+
+**症狀：**
+```
+Web UI 該模組的額定電流欄位反灰；批次設定回報 skipped
+或 CLI init 後驗證警告：設備顯示 4A，設定值 8A
+```
+
+**診斷：**
+1. 查看 log 的 `[CONN]` 紀錄：「M2: nominal read-only（需手動旋鈕）」或「沿用額定電流探測快取…唯讀模組 [2]」
+2. 檢查 `config/nominal_probe_cache.json` 中該設備的 `readonly_modules`
+3. 若為固定額定型號（例如 `E1 12-24DC/16A`），硬體上就不可調
+
+**解決：**
+- 可調型模組：將模組旋鈕轉到 RC 後，於 Web UI 觸發重新探測（`POST /api/device/reprobe-nominal`）
+- 固定額定型號：需更換為可調型模組
+
 ---
 
 ## 版本歷史
@@ -761,11 +930,18 @@ instance = 0x66  # 不是 0x01
 - ✅ 添加警告訊息說明保護機制
 - ⚠️ 仍存在通道關閉問題
 
-### v2.0 (2025-11-25) - 最終版本
+### v2.0 (2025-11-25)
 - ✅ **關鍵修正：使用 Status Byte = 2 (No Change)**
 - ✅ 添加所有通道保護機制
 - ✅ 完美解決通道關閉問題
 - ✅ 通過所有測試場景
+
+### 文件校正 (2026-12-01，對照程式 5.5.1)
+- 新增〈目前實作（v5.5.1）〉：Class 0x0F Parameter Object 為主要寫入路徑、Config Assembly 回退
+- 有效範圍改為 config `nominal_current.min/max`（預設 1-20A）＋每模組型號範圍、固定額定型號
+- 補上批次設定、read-only 探測與快取、驗證輪詢參數
+- 指令改為 `uv run python src/caparoc_controller.py`；輸出範例改為現行格式
+- `_verify_nominal_current` → `_read_nominal_current` / `_nominal_from_assembly`
 
 ---
 
@@ -777,9 +953,10 @@ instance = 0x66  # 不是 0x01
 - **Table 7-14**: Config assembly, global switch-on delay
 
 ### 相關文件
-- `docs/Config_Assembly_驗證報告.md`
-- `docs/額定電流設定流程與故障排除.md`
-- `docs/DEVELOPMENT_NOTES.md`
+- [CLI_PROGRAM_FLOW.md](CLI_PROGRAM_FLOW.md) — `init` / `verify` 命令流程
+- [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)
+- [CHANGELOG.md](CHANGELOG.md) — 探測快取、批次設定、範圍外部化的變更紀錄
+- [history/Config_Assembly_驗證報告.md](history/Config_Assembly_驗證報告.md)、[history/標稱電流設定流程與故障排除.md](history/標稱電流設定流程與故障排除.md) — 早期報告（已移至 `docs/history/`）
 
 ### Git 提交記錄
 - `38518cb` - feat: 實作額定電流修改功能 (Phase 3-3)
@@ -821,13 +998,9 @@ instance = 0x66  # 不是 0x01
 
 ### 🔮 未來改進
 
-1. **批次設定優化**
-   - 一次設定多個通道
-   - 減少 Config Assembly 寫入次數
+1. ~~**批次設定優化**~~ — ✅ 已完成：`set_nominal_current_batch()`（先全部寫入、單次讀取統一驗證）
 
-2. **GUI 介面**
-   - 視覺化電流設定
-   - 即時顯示設定結果
+2. ~~**GUI 介面**~~ — ✅ 已完成：Web UI「通道設定」頁（FastAPI，`web/app.py`）
 
 3. **配置模板**
    - 保存常用配置
@@ -853,7 +1026,11 @@ instance=param_number
 
 **結果**：❌ 失敗
 - 錯誤：Path segment error
-- 原因：CAPAROC 不支援 Parameter Object 方法
+- 原因（當時的判斷）：CAPAROC 不支援 Parameter Object 方法
+
+> 📌 **後續更正**：此結論後來被推翻。以正確的 instance 公式
+> `5 + ((module-1)*4 + (channel-1))*3 + 1`、attr 1 寫入後，Class 0x0F 可正常設定額定電流，
+> 現已成為主要寫入路徑（見〈目前實作（v5.5.1）〉）。當時失敗的確切原因未留下紀錄。
 
 ---
 
@@ -1205,7 +1382,7 @@ config_data[offset_status] = 2  # ⭐ 就是這一行！
 
 ---
 
-**文件版本**: 1.0  
-**最後更新**: 2025-11-25
+**文件版本**: 1.1  
+**最後更新**: 2026-12-01  
 **作者**: Harry  
-**狀態**: ✅ 已完成並測試通過
+**狀態**: ✅ 已對照程式 5.5.1 校正

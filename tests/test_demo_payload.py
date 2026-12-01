@@ -3,12 +3,11 @@
 demo 模式 payload 與真實 payload 的結構一致性測試（不需設備、不需網路）
 
 用法：
-  python tests/test_demo_payload.py       # 直接跑，印 PASS / 總結
+  uv run python tests/test_demo_payload.py       # 直接跑，印 PASS / 總結
   pytest tests/test_demo_payload.py       # 純 assert 函式，pytest 也能收
 
 ⚠️ 需在**裝有 fastapi 的環境**執行（本測試會 import `web/app.py`）——用 `uv run pytest` 即可。
-（2026-09-04 更正：該環境已裝 pytest 9.1.1，`python -m pytest` 是現在的主要執行方式；
-檔案底部的 `__main__` 區塊仍保留，直接執行也可以。）
+（檔案底部的 `__main__` 區塊仍保留，直接執行也可以。）
 
 ── 為什麼需要這支測試 ──────────────────────────────────────────────
 `web/app.py` 有兩條產生前端 payload 的路徑，必須保持結構一致：
@@ -206,6 +205,37 @@ def test_demo_module_count_matches_channels():
 
 
 # ── 直接執行 ─────────────────────────────────────────────────────────
+
+# ── /api/device/info、/api/device/network 的 demo 分支 ──────────────────
+# 這兩支以前回傳自己發明的扁平欄位（vendor / subnet …），前端讀的是
+# identity.* / subnet_mask，demo 下「系統狀態」「連線設定」的表格整片顯示「—」。
+# 未連線的 backend 會回傳全 None 的完整骨架，正好拿來當真實結構的基準。
+def _call_demo(endpoint):
+    import asyncio
+    saved = app_mod._DEMO_MODE
+    app_mod._DEMO_MODE = True
+    try:
+        return asyncio.run(endpoint(ip=None))
+    finally:
+        app_mod._DEMO_MODE = saved
+
+
+def _shape(d):
+    """dict 的鍵結構（巢狀 dict 遞迴；葉值不比型別，真實骨架全是 None）。"""
+    return {k: _shape(v) if isinstance(v, dict) else None for k, v in d.items()}
+
+
+def test_demo_device_info_shape_matches_real():
+    real = app_mod.backend.get_device_info()      # 未連線 → 全 None 骨架
+    demo = _call_demo(app_mod.api_device_info)
+    assert _shape(demo) == _shape(real), f"demo={_shape(demo)} real={_shape(real)}"
+
+
+def test_demo_device_network_shape_matches_real():
+    real = app_mod.backend.get_network_info()
+    demo = _call_demo(app_mod.api_device_network)
+    assert _shape(demo) == _shape(real), f"demo={_shape(demo)} real={_shape(real)}"
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

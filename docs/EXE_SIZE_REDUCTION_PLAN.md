@@ -1,7 +1,7 @@
 # exe 瘦身計畫：網卡查詢改用 psutil、打包排除 scapy（5.5.3）
 
 > **日期**: 2026-12-01
-> **狀態**: 實作中
+> **狀態**: 已完成（commit `033edf0`）；實機驗證待現場
 > **對應版本**: 5.5.2 → 5.5.3
 
 ## 背景
@@ -50,7 +50,14 @@ DHCP 監聽本身用 `open_dhcp_socket()` 綁 UDP/67 的一般 socket，不經 s
 | `setuptools`、`_distutils_hack` | 只有 PyInstaller 的 `pyi_rth_setuptools` 執行期掛鉤 | 掛鉤不再執行 |
 | `pydoc`、`pydoc_data` | 只有 `_sitebuiltins`（互動模式的 `help()`） | exe 不提供互動直譯器 |
 
-## 預期效果
+## 結果
+
+- exe **20.4 MB → 15.7 MB**（−23%），兩支皆同。
+- build log 不再出現 `wpcap.dll`；`build.ps1` 七項檢查全綠，206 passed。
+- 打包後 exe 冒煙測試：`/api/version` 為 `5.5.3 (033edf0)`，`/api/ipconfig/interfaces`
+  回傳的網卡與 MAC 格式正確；本機以舊 scapy 寫法對照，(IP, MAC) 集合完全相同。
+
+## 預期效果（計畫時）
 
 - exe 約 20.4 MB → 15～16 MB。
 - exe 不再需要 Npcap：未安裝時網卡選單原本退化成只有「網段」的清單，改後仍有名稱與 MAC。

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" font-family="Microsoft JhengHei, Noto Sans TC, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <style>
+      .box{fill:#fff;stroke:#94a3b8;stroke-width:1.5}
+      .grp{fill:#f1f5f9;stroke:#cbd5e1;stroke-width:1.5}
+      .key{fill:#e8f0fb;stroke:#2558a8;stroke-width:2}
+      .dev{fill:#fdf3e1;stroke:#c98a1b;stroke-width:2}
+      .t{font-size:15px;fill:#0f172a}
+      .tb{font-size:16px;font-weight:700;fill:#0f172a}
+      .ts{font-size:12.5px;fill:#475569}
+      .gl{font-size:14px;font-weight:700;fill:#334155}
+      .ln{stroke:#475569;stroke-width:1.8;fill:none}
+      .dash{stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:6 5;fill:none}
+      .lbl{font-size:12.5px;fill:#1e3a8a}
+    </style>
+  </defs>
+
+  <!-- 現場電腦 -->
+  <rect class="grp" x="16" y="40" width="430" height="330" rx="12"/>
+  <text class="gl" x="34" y="66">現場電腦（Windows 10 / 11）</text>
+
+  <rect class="box" x="40" y="84" width="380" height="70" rx="8"/>
+  <text class="tb" x="60" y="113">網頁瀏覽器（Edge / Chrome）</text>
+  <text class="ts" x="60" y="136">操作畫面：http://localhost:8001</text>
+
+  <path class="ln" d="M230,154 L230,186" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="lbl" x="242" y="175">每秒自動更新畫面</text>
+
+  <rect class="key" x="40" y="188" width="380" height="88" rx="8"/>
+  <text class="tb" x="60" y="217">控制程式 Caparoc_controller_v5.5.3.exe</text>
+  <text class="ts" x="60" y="240">內建網頁伺服器，負責與設備通訊</text>
+  <text class="ts" x="60" y="260">免安裝，不需要 Python</text>
+
+  <path class="ln" d="M230,276 L230,300" marker-end="url(#a)"/>
+  <rect class="box" x="40" y="302" width="380" height="52" rx="8"/>
+  <text class="t" x="60" y="324">exe 同一個資料夾內</text>
+  <text class="ts" x="60" y="344">config\config.json（設定）　logs\（日誌）</text>
+
+  <!-- 網路 -->
+  <path class="ln" d="M420,206 L620,206" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="lbl" x="520" y="197" text-anchor="middle">控制與讀值</text>
+  <text class="ts" x="520" y="223" text-anchor="middle">EtherNet/IP（TCP 44818）</text>
+  <path class="ln" d="M420,264 L620,264" marker-end="url(#a)"/>
+  <text class="lbl" x="520" y="255" text-anchor="middle">硬體資訊</text>
+  <text class="ts" x="520" y="281" text-anchor="middle">原廠網頁（HTTP 80）</text>
+
+  <!-- 其他電腦（選用） -->
+  <rect class="box" x="40" y="396" width="380" height="54" rx="8" style="stroke-dasharray:6 5"/>
+  <text class="t" x="60" y="420">同網段其他電腦的瀏覽器（選用）</text>
+  <text class="ts" x="60" y="439">http://&lt;現場電腦 IP&gt;:8001，無登入驗證</text>
+  <path class="dash" d="M40,423 L28,423 L28,232 L38,232" marker-end="url(#a)"/>
+
+  <!-- CAPAROC -->
+  <rect class="grp" x="600" y="40" width="344" height="410" rx="12"/>
+  <text class="gl" x="618" y="66">CAPAROC 設備（配電盤內）</text>
+
+  <rect class="dev" x="622" y="84" width="300" height="230" rx="8"/>
+  <text class="tb" x="642" y="113">控制模組 PM EIP</text>
+  <text class="ts" x="642" y="134">有自己的 IP，負責對外通訊</text>
+
+  <rect class="box" x="642" y="150" width="260" height="68" rx="6"/>
+  <text class="t" x="658" y="175">斷路器模組 1</text>
+  <text class="ts" x="658" y="198">通道 Ch1 ~ Ch4（或 Ch1 ~ Ch2）</text>
+
+  <rect class="box" x="642" y="230" width="260" height="68" rx="6"/>
+  <text class="t" x="658" y="255">斷路器模組 2 … N</text>
+  <text class="ts" x="658" y="278">每個通道各接一個負載</text>
+
+  <rect class="box" x="622" y="336" width="300" height="94" rx="8"/>
+  <text class="t" x="642" y="362">負載（感測器、控制器等 24V 設備）</text>
+  <text class="ts" x="642" y="386">每個通道依「額定電流」保護，</text>
+  <text class="ts" x="642" y="406">超過時自動跳脫</text>
+  <path class="ln" d="M772,314 L772,334" marker-end="url(#a)"/>
+</svg>

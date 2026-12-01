@@ -35,8 +35,10 @@ CLI（`src/caparoc_controller.py`）**不打包**，需要時從原始碼以 `uv
 
 | 檔案 | 用途 |
 |------|------|
-| `dist/Caparoc_controller_v<版號>.exe` | 有 console，診斷用（看得到啟動訊息與 traceback） |
-| `dist/Caparoc_controller_v<版號>-quiet.exe` | 無 console，現場交付用（雙擊不跳黑視窗） |
+| `dist/Caparoc_controller_v<版號>.exe` | 無 console，**正式交付版**（雙擊不跳黑視窗） |
+| `dist/Caparoc_controller_v<版號>-console.exe` | 有 console，內部診斷用，不交付（看得到啟動訊息與 traceback） |
+
+> 5.5.3 起改名：以前有 console 的不帶後綴、無 console 的帶 `-quiet`。
 
 ### A-1. 首次建置環境（每台機器只做一次）
 
@@ -184,7 +186,7 @@ Get-ChildItem dist\*.exe | Select-Object Name, Length, LastWriteTime
 - 檔名帶版號，新舊版不會互相覆蓋，`dist\` 會累積舊版 exe——**交付前確認拿的是
   這次的版號**。
 
-實際啟動一次 `dist\Caparoc_controller_v<版號>.exe`（console 版），確認沒有
+實際啟動一次 `dist\Caparoc_controller_v<版號>-console.exe`（console 版），確認沒有
 `ImportError`，且畫面上顯示的版號與 hash 正確。
 
 ### A-7. 程式圖示（只在改圖時需要）
@@ -205,7 +207,7 @@ uv run python packaging/make_icon.py
 
 ## B. Linux 主機
 
-產物：`dist/Caparoc_controller_v<版號>`、`dist/Caparoc_controller_v<版號>-quiet`
+產物：`dist/Caparoc_controller_v<版號>`、`dist/Caparoc_controller_v<版號>-console`
 （ELF 執行檔，無副檔名）。
 
 > ⚠️ **本專案目前尚未在 Linux 上實際驗證過。** 下列流程是依現有程式碼推導的，
@@ -268,9 +270,9 @@ ls -lh dist/
 ./dist/Caparoc_controller_v<版號>     # 直接執行，確認沒有 ImportError
 ```
 
-> **`-quiet` 版在 Linux 上沒有意義。** spec 裡 `console=False` 是
+> **console 開關在 Linux 上沒有意義。** spec 裡 `console=False` 是
 > Windows／macOS 的「雙擊不跳黑視窗」開關；Linux 從終端機執行本來就看得到
-> stdout。兩支產物在 Linux 上行為實質相同，交付時給不帶 `-quiet` 的那支即可。
+> stdout。兩支產物在 Linux 上行為實質相同，交付時給不帶後綴的正式版即可。
 
 ### B-4. ⚠️ Linux 上的已知行為差異（打包不會報錯，但功能會靜默失效）
 

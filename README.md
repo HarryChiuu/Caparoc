@@ -48,8 +48,8 @@ uv run python src/caparoc_controller.py
 > `0` = 不自動關閉）。只有曾經有分頁連上過才會觸發；從沒開過頁面則不會自動關。
 
 > 📦 **現場交付用打包好的 exe**，不需要 Python 環境：執行 `.\packaging\build.ps1`
-> 會產出 `dist/Caparoc_controller_v<版號>.exe`（有 console，診斷用）與
-> `dist/Caparoc_controller_v<版號>-quiet.exe`（無 console，現場用）。
+> 會產出 `dist/Caparoc_controller_v<版號>.exe`（無 console，正式交付版）與
+> `dist/Caparoc_controller_v<版號>-console.exe`（有 console，內部診斷用，不交付）。
 > 詳細步驟見 [打包 SOP](docs/PACKAGING_SOP.md)。
 
 ### 3. Web UI 基本操作

@@ -11,9 +11,11 @@ CAPAROC 控制工具 — PyInstaller 打包設定（Phase 5.3）。
     uv run pyinstaller packaging/caparoc.spec --noconfirm
 
 產物（檔名帶版號，見下方 BASE_NAME）：
-    dist/Caparoc_controller_v<版號>.exe        （有 console，診斷用）
-    dist/Caparoc_controller_v<版號>-quiet.exe  （無 console，現場交付用）
-    例：5.3.0 → dist/Caparoc_controller_v5.3.0.exe
+    dist/Caparoc_controller_v<版號>.exe          （無 console，正式交付版）
+    dist/Caparoc_controller_v<版號>-console.exe  （有 console，內部診斷用，不交付）
+    例：5.5.3 → dist/Caparoc_controller_v5.5.3.exe
+（5.5.3 起改名：原本有 console 的不帶後綴、無 console 的帶 `-quiet`；
+ 因為只交付無 console 版，正式版改為不帶後綴，診斷版改加 `-console`。）
 兩者共用同一份 Analysis（依賴只分析一次），差別只在 console 開關。
 
 ⚠️ **產物名稱是交付給現場的檔名，改了要同步三個地方**：本檔的兩個 `name=`、
@@ -134,16 +136,16 @@ _EXE_COMMON = dict(
 
 exe_console = EXE(                    # noqa: F821
     pyz, a.scripts, a.binaries, a.datas, [],
-    name=BASE_NAME,
+    name=f'{BASE_NAME}-console',
     debug=False,
-    console=True,      # 診斷用：啟動訊息、連線狀態、未捕捉例外的 traceback
+    console=True,      # 內部診斷用（不交付）：啟動訊息、連線狀態、未捕捉例外的 traceback
     **_EXE_COMMON,
 )
 
 exe_quiet = EXE(                      # noqa: F821
     pyz, a.scripts, a.binaries, a.datas, [],
-    name=f'{BASE_NAME}-quiet',
+    name=BASE_NAME,                    # 正式交付版不帶後綴
     debug=False,
-    console=False,     # 現場交付用：雙擊無黑視窗
+    console=False,     # 正式交付版：雙擊無黑視窗
     **_EXE_COMMON,
 )

@@ -60,8 +60,10 @@ uv sync
 
 | 檔案 | 說明 | 用途 |
 |---|---|---|
-| `Caparoc_controller_v<版號>.exe` | 有 console 視窗，看得到啟動訊息、連線狀態與錯誤 traceback | 現場**診斷**用 |
-| `Caparoc_controller_v<版號>-quiet.exe` | 無 console 視窗，雙擊即開瀏覽器 | 現場**交付**用 |
+| `Caparoc_controller_v<版號>.exe` | 無 console 視窗，雙擊即開瀏覽器 | **正式交付版** |
+| `Caparoc_controller_v<版號>-console.exe` | 有 console 視窗，看得到啟動訊息、連線狀態與錯誤 traceback | 內部**診斷**用，不交付 |
+
+（5.5.3 起改名：以前有 console 的不帶後綴、無 console 的帶 `-quiet`。）
 
 - exe 啟動的是 **Web UI**（等同 `web/app.py`），不含 CLI 與 IP 設定工具。
 - 不需要安裝 Python 或任何套件。
@@ -73,7 +75,7 @@ uv sync
   （例如無管理員權限的 Program Files），設定檔無法建立，程式仍以預設值運作但無法保存設定；
   日誌則改寫到 `%LOCALAPPDATA%\Caparoc\logs`。
 - 升級時直接用新版 exe 取代舊版即可，exe 旁的 `config/` 與 `logs/` 會沿用。
-- quiet 版沒有視窗可關，關閉方式見下方「[關閉服務](#關閉服務)」。
+- 正式版沒有視窗可關，關閉方式見下方「[關閉服務](#關閉服務)」。
 
 ### Npcap（只有 CLI IP 設定工具需要）
 
@@ -97,7 +99,7 @@ uv run python web/app.py
 uv run python web/app.py --demo
 ```
 
-exe 使用者直接雙擊 `Caparoc_controller_v<版號>.exe`（或 `-quiet.exe`）。
+exe 使用者直接雙擊 `Caparoc_controller_v<版號>.exe`（診斷時改用 `-console.exe`）。
 
 啟動流程：
 
@@ -144,7 +146,7 @@ uv run python web/app.py --port 8010
 
 #### 關閉服務
 
-- 頁面右上角「**關閉控制系統**」按鈕：停止服務並關閉分頁（quiet 版請用這個方式）。
+- 頁面右上角「**關閉控制系統**」按鈕：停止服務並關閉分頁（無 console 的正式版請用這個方式）。
 - 有 console 時也可在終端機按 `Ctrl+C`，或直接關閉終端機視窗。
 - 或關閉所有分頁，等待自動關閉。
 

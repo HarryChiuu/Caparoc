@@ -208,7 +208,7 @@ $($missing | Select-Object -First 5 | ForEach-Object { '  ' + $_.Line })
 
     Write-Host "`n完成。版號 $version，產物在 dist\" -ForegroundColor Green
     Write-Host "請實際啟動一次 dist\$consoleName（console 版）確認沒有 ImportError。" -ForegroundColor Green
-    Write-Host "（wpcap.dll 相關警告屬正常，那是 scapy 的選配相依，執行期缺少時有退路。）`n" -ForegroundColor DarkGray
+    Write-Host "（5.5.3 起 exe 不含 scapy；若 build 又出現 wpcap.dll 警告，代表有程式重新 import 了 scapy。）`n" -ForegroundColor DarkGray
 
 } finally {
     Pop-Location

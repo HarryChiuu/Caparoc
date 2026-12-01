@@ -43,9 +43,9 @@ CLI（`src/caparoc_controller.py`）**不打包**，需要時從原始碼以 `uv
 **前置需求**
 - uv（Python 由 uv 依 `.python-version` 自動下載，不需要先裝 Python）
 - Git（`write_build_info.py` 與 `build.ps1` 都會呼叫 git）
-- Npcap（**選配**）—— 只有需要網卡列舉（MAC／描述）、新裝置 DHCP 救援的 scapy sniff
-  退路這些 Layer 2 功能時才要裝（寫入設備 IP 走 CIP 0xF5，不需要 Npcap）。缺少時各呼叫點都有退路，主功能不受影響。
-  從 https://npcap.com 安裝。
+- Npcap：**打包與 exe 執行都不需要**。5.5.3 起 exe 的網卡查詢改用 psutil，scapy 已排除在
+  exe 之外（見 `docs/EXE_SIZE_REDUCTION_PLAN.md`）；只有從原始碼跑 CLI `caparoc_ip_config.py`
+  的 scapy 監聽退路才需要，從 https://npcap.com 安裝。
 
 ```powershell
 # 1. 安裝 uv（裝完要重開終端機）
@@ -141,16 +141,16 @@ exe 啟動時會報 `ImportError: DLL load failed while importing _ssl`。
 > 漏設 PATH 就會被漏收——build 不失敗、exe 啟動即 ImportError（2026-09-08 事故）。
 > 這個檢查點就是當時留下的。
 
-**以下兩行警告屬正常，可忽略**（不含 `Library not found` 字樣，不會觸發中止）：
+**以下警告屬正常，可忽略**（不含 `Library not found` 字樣，不會觸發中止）：
 
 ```
 WARNING: Hidden import "tzdata" not found!
-WARNING: Library wpcap.dll required via ctypes not found
 ```
 
-- `wpcap.dll` 是 scapy 的選配相依，由主機安裝的 Npcap 提供，不收進 exe；
-  執行期缺少時有退路。
 - `tzdata` 是 hook 的選配 hidden import，本專案沒有用到 `zoneinfo`。
+- 5.5.2 以前還會出現 `WARNING: Library wpcap.dll required via ctypes not found`（scapy 的 Npcap 相依）；
+  5.5.3 起 spec 排除 scapy，這行不會再出現。若又出現，代表有程式重新 import 了 scapy，
+  exe 會變大約 4 MB，請檢查。
 
 ### A-4. 🔴 為什麼要先跑 `write_build_info.py`
 
@@ -215,13 +215,13 @@ uv run python packaging/make_icon.py
 
 ### B-1. 首次建置環境
 
-**前置需求**：uv、Git、`libpcap`（scapy 需要，對應 Windows 的 Npcap）
+**前置需求**：uv、Git（`libpcap` 只有從原始碼跑 CLI 的 scapy 監聽才需要；exe 不含 scapy）
 
 ```bash
 # 1. 系統層相依（Debian/Ubuntu；其他發行版換成對應套件管理器）
 sudo apt update
 sudo apt install -y git curl libpcap0.8 net-tools
-#   libpcap0.8 —— scapy 的 Layer 2 功能需要
+#   libpcap0.8 —— 只有 CLI caparoc_ip_config.py 的 scapy 監聽需要，只打包 exe 可省略
 #   net-tools  —— 提供 arp 指令；很多新版發行版預設不裝（見 B-4）
 
 # 2. 安裝 uv（裝完重開 shell 或依提示 source 環境）
@@ -287,21 +287,21 @@ Linux 的 `arp -a` 輸出格式不同（`hostname (ip) at mac ...`），每一�
 程式碼本身有容錯（沒有 `arp` 指令 → 回空 list），所以**不會噴錯，只會
 安靜地找不到裝置**。要支援的話得補 Linux 的解析分支，或改用 `ip neigh`。
 
-**2. scapy 的 Layer 2 功能需要權限**
+**2. DHCP 救援需要綁定特權埠**
 
-網卡列舉、DHCP 救援的 sniff 都走 raw socket，
-Linux 上需要 root 或 `CAP_NET_RAW`：
+exe 的網卡列舉改用 psutil（5.5.3 起），不需要權限；但「新控制模組初始設定」要綁
+UDP 67（< 1024 的特權埠），Linux 上需要 root 或 `CAP_NET_BIND_SERVICE`：
 
 ```bash
 # 擇一：授予 capability（較安全，不用每次 sudo）
-sudo setcap cap_net_raw,cap_net_admin+eip ./dist/Caparoc_controller_v<版號>
+sudo setcap cap_net_bind_service+eip ./dist/Caparoc_controller_v<版號>
 
 # 或直接用 sudo 執行
 sudo ./dist/Caparoc_controller_v<版號>
 ```
 
 沒給權限時各呼叫點會走 `try/except` 退路——一樣是**靜默降級**，
-現場會表現為「網卡選單是空的」「改 IP 沒反應」。
+現場會表現為偵測時顯示「無法綁定 UDP port 67 於 …」。
 
 ---
 

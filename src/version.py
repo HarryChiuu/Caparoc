@@ -70,7 +70,8 @@ index.html 兩處**（stylesheet 與 app.js），改版時只要漏改一處，�
 
 ── 為什麼版號之外還需要 commit hash ────────────────────────────────
 `__version__` 是**手寫**的。打包產物只有 Web UI 一支（同一份 Analysis 輸出
-console 與 quiet 兩個變體：`Caparoc_controller_v<版號>.exe` / `-quiet.exe`），
+正式版與診斷版兩個變體：`Caparoc_controller_v<版號>.exe`（無 console，交付）／
+`-console.exe`（內部診斷）），
 CLI 不打包、一律從原始碼執行。版號仍會出現兩種對不上的情況：
 
   - 版號相同但程式碼不同：改完忘了進版就重打包

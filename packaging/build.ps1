@@ -181,8 +181,8 @@ $($missing | Select-Object -First 5 | ForEach-Object { '  ' + $_.Line })
 
     # 檔名帶版號（spec 的 BASE_NAME 由 src/version.py 推導），所以這裡也要
     # 跟著版號組名字——寫死的話每次改版都要回來改這支腳本。
-    $consoleName = "Caparoc_controller_v$version.exe"
-    $quietName   = "Caparoc_controller_v$version-quiet.exe"
+    $consoleName = "Caparoc_controller_v$version-console.exe"   # 內部診斷用
+    $quietName   = "Caparoc_controller_v$version.exe"           # 正式交付版
     $expected = @($consoleName, $quietName)
     $distDir = Join-Path $Root 'dist'
     foreach ($name in $expected) {
@@ -207,7 +207,7 @@ $($missing | Select-Object -First 5 | ForEach-Object { '  ' + $_.Line })
     }
 
     Write-Host "`n完成。版號 $version，產物在 dist\" -ForegroundColor Green
-    Write-Host "請實際啟動一次 dist\$consoleName（console 版）確認沒有 ImportError。" -ForegroundColor Green
+    Write-Host "交付檔：dist\$quietName（無 console）。請先實際啟動一次 dist\$consoleName（console 版）確認沒有 ImportError。" -ForegroundColor Green
     Write-Host "（5.5.3 起 exe 不含 scapy；若 build 又出現 wpcap.dll 警告，代表有程式重新 import 了 scapy。）`n" -ForegroundColor DarkGray
 
 } finally {

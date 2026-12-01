@@ -395,3 +395,52 @@ def test_discover_devices_raises_only_when_all_broadcasts_fail(monkeypatch):
         core.discover_devices(timeout=0.01, broadcasts=["10.0.0.255", "10.0.1.255"])
     # 訊息要能指引使用者，不是丟一個裸 errno
     assert "網卡" in str(ei.value) or "網路線" in str(ei.value)
+
+
+# ── 網卡列舉（psutil，5.5.3 起取代 scapy）─────────────────────────
+# psutil 在 Windows 回傳 `AA-BB-CC-...`；detect_dhcp_macs() 只做 .lower() 比對，
+# 沒正規化的話本機 DHCP 流量過濾會失效——這裡釘住格式與過濾準則。
+
+def _fake_net_if_addrs(monkeypatch):
+    import psutil
+    from types import SimpleNamespace as A
+    link, inet = psutil.AF_LINK, socket.AF_INET
+    data = {
+        "乙太網路 2": [A(family=link, address="00-11-22-AA-BB-CC"),
+                      A(family=inet, address="192.168.50.200")],
+        "Wi-Fi": [A(family=link, address="4C-77-CB-00-00-01"),
+                  A(family=socket.AF_INET6, address="fe80::1"),
+                  A(family=inet, address="10.80.209.7")],
+        "Loopback": [A(family=inet, address="127.0.0.1")],
+        "虛擬介面": [A(family=link, address="00-00-00-00-00-00"),
+                     A(family=inet, address="172.16.0.1")],
+        "未設定 IP": [A(family=link, address="AA-AA-AA-AA-AA-AA")],
+    }
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: data)
+
+
+def test_list_interfaces_filters_and_normalizes_mac(monkeypatch):
+    _fake_net_if_addrs(monkeypatch)
+    got = {i["ip"]: i for i in core.list_interfaces()}
+    assert set(got) == {"192.168.50.200", "10.80.209.7"}   # 排除 127.x、全零 MAC、無 IPv4
+    assert got["192.168.50.200"]["mac"] == "00:11:22:aa:bb:cc"
+    assert got["192.168.50.200"]["description"] == "乙太網路 2"
+    assert set(got["10.80.209.7"]) == {"name", "description", "ip", "mac", "broadcast"}
+
+
+def test_iface_mac_for_returns_normalized_mac(monkeypatch):
+    _fake_net_if_addrs(monkeypatch)
+    assert core.iface_mac_for("10.80.209.7") == "4c:77:cb:00:00:01"
+    assert core.iface_mac_for("192.168.99.99") is None
+
+
+def test_list_interfaces_falls_back_when_psutil_fails(monkeypatch):
+    import psutil
+
+    def boom():
+        raise OSError("no access")
+    monkeypatch.setattr(psutil, "net_if_addrs", boom)
+    monkeypatch.setattr(core, "get_broadcast_addresses", lambda: ["192.168.1.255", "255.255.255.255"])
+    assert core.list_interfaces() == [
+        {"name": "192.168.1.255", "description": "網段 192.168.1.255",
+         "ip": "", "mac": "", "broadcast": "192.168.1.255"}]

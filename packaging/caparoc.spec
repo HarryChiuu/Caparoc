@@ -101,6 +101,12 @@ a = Analysis(
         # 這些是 scapy 的繪圖／GUI 週邊，本專案完全不用。
         'matplotlib', 'numpy', 'PIL', 'tkinter', '_tkinter',
         'IPython', 'watchfiles',
+        # 5.5.3：exe 的網卡查詢改用 psutil，scapy 只剩 CLI 的 caparoc_ip_config.py
+        # 使用（不打包）。排除後 unittest（只有 scapy.utils 引用）也隨之消失。
+        # setuptools/_distutils_hack 只被 PyInstaller 的 pyi_rth_setuptools 掛鉤引用；
+        # pydoc/pydoc_data 只被互動模式的 help() 引用——exe 皆用不到。
+        # 依據見 docs/EXE_SIZE_REDUCTION_PLAN.md。
+        'scapy', 'setuptools', '_distutils_hack', 'pydoc', 'pydoc_data',
     ],
     noarchive=False,
     optimize=0,

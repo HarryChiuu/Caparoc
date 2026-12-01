@@ -75,14 +75,12 @@ uv sync
 - 升級時直接用新版 exe 取代舊版即可，exe 旁的 `config/` 與 `logs/` 會沿用。
 - quiet 版沒有視窗可關，關閉方式見下方「[關閉服務](#關閉服務)」。
 
-### Npcap（選配）
+### Npcap（只有 CLI IP 設定工具需要）
 
-只有 **Layer 2 相關功能**才需要 Npcap（從 https://npcap.com 安裝）：
+**Web UI 與 exe 不需要 Npcap**（5.5.3 起網卡清單改用 psutil 取得名稱、IP 與 MAC）。
 
-- 網卡清單（顯示網卡名稱、MAC；未安裝時只能列出廣播位址的簡化清單）
-- 新設備 DHCP 救援的封包監聽退路（CLI `caparoc_ip_config.py` 的 scapy 監聽）
-
-未安裝時這些呼叫點都有退路，**連線、通道控制、額定電流設定、圖表、日誌等主功能不受影響**。
+只有從原始碼執行 CLI `caparoc_ip_config.py` 的「新裝置初始設定」時，scapy 的封包監聽退路
+（以及網卡選擇）需要 Npcap（從 https://npcap.com 安裝）；未安裝時該工具會提示並退回其他方式。
 CLI `setting` → `[4]` 與 Web「變更控制模組IP」走的是 CIP Class 0xF5，不需要 Npcap。
 
 ---

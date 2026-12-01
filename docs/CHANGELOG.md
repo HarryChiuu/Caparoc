@@ -2,6 +2,33 @@
 
 ---
 
+## [2026-12-01] exe 瘦身：網卡查詢改用 psutil，打包排除 scapy
+
+`src/version.py` 5.5.2 → **5.5.3**（PATCH：未動前端與 API 欄位）。計畫與依據見
+`docs/EXE_SIZE_REDUCTION_PLAN.md`。
+
+### ✨ 改善
+
+- **exe 縮小**：exe 裡 scapy 只用來「查本機網卡」（`list_interfaces()`、`iface_mac_for()`），
+  改用專案原有的 psutil（`net_if_addrs()`）後，spec 排除 `scapy`、`setuptools`、
+  `_distutils_hack`、`pydoc`、`pydoc_data`（unittest 只被 scapy 引用，隨之消失）。
+- **exe 不再需要 Npcap**：未安裝 Npcap 時網卡選單原本退化成只有「網段」的清單，
+  現在仍有名稱、IP 與 MAC。打包時的 `wpcap.dll` 警告也不再出現。
+- 網卡選單的說明由硬體型號（`Intel(R) Ethernet …`）改為 Windows 連線名稱（`乙太網路 2`）。
+- MAC 一律經 `normalize_mac()`：psutil 在 Windows 回傳 `AA-BB-…`，而 `detect_dhcp_macs()`
+  只做 `.lower()` 比對，未正規化會使 DHCP 救援的本機過濾失效。
+
+### 不變
+
+- CLI `caparoc_ip_config.py` 仍使用 scapy（不打包）；`pyproject.toml` 保留 scapy。
+
+### 🧪 測試
+
+`uv run pytest` → **206 passed**（+3：網卡過濾與 MAC 正規化、`iface_mac_for`、psutil 失敗時的退路）。
+本機以舊 scapy 寫法對照，兩者列出的 (IP, MAC) 完全相同。實機的搜尋與 DHCP 救援待現場確認。
+
+---
+
 ## [2026-12-01] 文件全面對齊程式碼；修正 CLI 設備資訊、通道編號等 5 個問題
 
 `src/version.py` 5.5.1 → **5.5.2**（PATCH：錯誤修正，未動前端靜態檔，API 欄位不變）。

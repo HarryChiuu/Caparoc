@@ -357,21 +357,19 @@ def list_interfaces() -> list[dict]:
 
     Returns:
         list[dict]: [{'name','description','ip','mac','broadcast'}, ...]
-                    取不到 scapy 時回退為只有 broadcast 的簡化清單。
+                    psutil 取不到資料時回退為只有 broadcast 的簡化清單。
+                    description 為 Windows 的連線名稱（如「乙太網路 2」）。
     """
     ifaces: list[dict] = []
     try:
-        from scapy.all import conf as _scapy_conf
-        for name, itf in _scapy_conf.ifaces.items():
-            ip = getattr(itf, 'ip', None)
-            mac = getattr(itf, 'mac', None) or ''
+        for name, ip, mac in _psutil_ipv4_ifaces():
             if not ip or ip == '0.0.0.0' or ip.startswith('127.'):
                 continue
             if mac in ('', '00:00:00:00:00:00'):
                 continue
             ifaces.append({
-                'name': str(name),
-                'description': str(getattr(itf, 'description', '') or name),
+                'name': name,
+                'description': name,
                 'ip': ip,
                 'mac': mac,
                 'broadcast': _broadcast_for(ip),
@@ -380,7 +378,7 @@ def list_interfaces() -> list[dict]:
         pass
 
     if not ifaces:
-        # 沒有 scapy 時的退路：只能從廣播位址反推，給不出 MAC/描述
+        # 列舉失敗時的退路：只能從廣播位址反推，給不出 MAC/描述
         for b in get_broadcast_addresses():
             if b == '255.255.255.255':
                 continue
@@ -495,15 +493,40 @@ def dhcp_msg_type(data: bytes) -> int | None:
 
 
 def iface_mac_for(ip: str) -> str | None:
-    """查出指定 IP 所屬網卡的 MAC（用來把本機自己的 DHCP 流量過濾掉）。"""
+    """查出指定 IP 所屬網卡的 MAC（用來把本機自己的 DHCP 流量過濾掉）。
+
+    回傳已正規化的 `aa:bb:cc:...`——detect_dhcp_macs() 只做 .lower() 比對，
+    若沿用 psutil 在 Windows 的 `AA-BB-CC-...` 寫法，本機過濾會失效。
+    """
     try:
-        from scapy.all import conf as _scapy_conf
-        for _, itf in _scapy_conf.ifaces.items():
-            if getattr(itf, 'ip', None) == ip:
-                return getattr(itf, 'mac', None)
+        for _, addr, mac in _psutil_ipv4_ifaces():
+            if addr == ip:
+                return mac or None
     except Exception:
         pass
     return None
+
+
+def _psutil_ipv4_ifaces() -> list[tuple[str, str, str]]:
+    """
+    列出本機每個 IPv4 位址與其網卡：[(網卡名稱, IPv4, MAC), ...]。
+
+    以 psutil 取代 scapy（5.5.3）：exe 只需要「查本機網卡」，用 scapy 會把整個
+    封包函式庫（約 6.5 MB）打包進去，且未安裝 Npcap 時拿不到完整資訊。
+    MAC 經 normalize_mac() 統一為 `aa:bb:cc:...`；取不到時為空字串。
+    """
+    import psutil
+    out: list[tuple[str, str, str]] = []
+    for name, addrs in psutil.net_if_addrs().items():
+        mac = ''
+        ipv4: list[str] = []
+        for a in addrs:
+            if a.family == psutil.AF_LINK:
+                mac = normalize_mac(a.address or '')
+            elif a.family == socket.AF_INET:
+                ipv4.append(a.address)
+        out.extend((str(name), ip, mac) for ip in ipv4)
+    return out
 
 
 def open_dhcp_socket(bind_ip: str) -> tuple:

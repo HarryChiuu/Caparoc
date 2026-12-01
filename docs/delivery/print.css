@@ -1,0 +1,154 @@
+/* CAPAROC 交付技術文件 — PDF 版面（由 build_pdf.py 以 Edge 無頭模式列印） */
+
+@page {
+  size: A4;
+  margin: 22mm 18mm 20mm 18mm;
+  @top-right {
+    content: "__RUNNING_TITLE__";   /* build_pdf.py 會換成實際標題與版本 */
+    font: 8.5pt "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    color: #64748b;
+  }
+  @bottom-center {
+    content: counter(page);
+    font: 9pt "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    color: #64748b;
+  }
+}
+@page :first {
+  margin: 0;
+  @top-right { content: none; }
+  @bottom-center { content: none; }
+}
+
+:root {
+  --ink: #0f172a;
+  --muted: #475569;
+  --line: #cbd5e1;
+  --brand: #1e4f9a;
+  --brand-soft: #e8f0fb;
+  --warn: #b45309;
+  --warn-soft: #fef3e2;
+}
+
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0;
+  font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.7;
+  color: var(--ink);
+  background: #fff;
+}
+
+/* ── 封面 ───────────────────────────────────────── */
+.cover {
+  height: 297mm;
+  box-sizing: border-box;
+  padding: 0 24mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-left: 14mm solid var(--brand);
+  break-after: page;
+}
+.cover .product { font-size: 30pt; font-weight: 700; color: var(--brand); line-height: 1.25; margin: 0; }
+.cover .doctype { font-size: 20pt; font-weight: 700; letter-spacing: .08em; color: var(--ink); margin: 6mm 0 0; }
+.cover .rule { width: 40mm; height: 1.2mm; background: var(--brand); margin: 12mm 0 10mm; }
+.cover .meta { font-size: 13pt; color: var(--muted); line-height: 2; }
+.cover .meta b { color: var(--ink); display: inline-block; min-width: 18mm; }
+
+/* ── 目錄 ───────────────────────────────────────── */
+.toc { break-after: page; }
+.toc h1 { break-before: avoid; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a { color: inherit; text-decoration: none; display: flex; align-items: baseline; }
+.toc a .t { flex: 0 0 auto; }
+.toc a .dots { flex: 1 1 auto; border-bottom: 1px dotted #94a3b8; margin: 0 2mm; transform: translateY(-1.2mm); }
+.toc a .p { flex: 0 0 auto; min-width: 7mm; text-align: right; color: var(--muted); }
+.toc .l1 > a { font-weight: 700; font-size: 11pt; margin-top: 3.2mm; }
+.toc .l2 > a { padding-left: 7mm; font-size: 10pt; margin-top: .6mm; }
+
+/* ── 標題 ───────────────────────────────────────── */
+h1, h2, h3 { line-height: 1.35; break-after: avoid; }
+h1 {
+  break-before: page;
+  font-size: 19pt;
+  color: var(--brand);
+  margin: 0 0 6mm;
+  padding-bottom: 2.5mm;
+  border-bottom: 0.7mm solid var(--brand);
+}
+h2 { font-size: 13.5pt; margin: 8mm 0 2.5mm; padding-left: 3mm; border-left: 1.2mm solid var(--brand); }
+h3 { font-size: 11.5pt; margin: 5mm 0 2mm; }
+p { margin: 0 0 2.5mm; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin: .6mm 0; }
+a { color: var(--brand); }
+strong { color: #0b1f45; }
+
+/* ── 表格 ───────────────────────────────────────── */
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4.5mm; font-size: 9.6pt; line-height: 1.55; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { border: 1px solid var(--line); padding: 1.6mm 2.4mm; vertical-align: top; text-align: left; }
+th { background: var(--brand-soft); color: #0b1f45; font-weight: 700; white-space: nowrap; }
+td:first-child { white-space: nowrap; }
+
+/* ── 程式碼與路徑 ───────────────────────────────── */
+code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 0.9em;
+  background: #f1f5f9;
+  border-radius: 1mm;
+  padding: 0.2mm 1mm;
+}
+pre {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 1.5mm;
+  padding: 3mm 4mm;
+  font-size: 8.8pt;
+  line-height: 1.5;
+  break-inside: avoid;
+  white-space: pre-wrap;
+  margin: 2mm 0 4mm;
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+
+/* ── 提示框 ─────────────────────────────────────── */
+blockquote, .note, .warn {
+  margin: 2mm 0 4.5mm;
+  padding: 2.6mm 4mm;
+  border-radius: 1.5mm;
+  break-inside: avoid;
+}
+blockquote, .note { background: var(--brand-soft); border-left: 1.2mm solid var(--brand); }
+.warn { background: var(--warn-soft); border-left: 1.2mm solid var(--warn); }
+.warn strong { color: var(--warn); }
+blockquote p:last-child, .note p:last-child, .warn p:last-child { margin-bottom: 0; }
+
+/* ── 圖片 ───────────────────────────────────────── */
+figure { margin: 3mm 0 5mm; break-inside: avoid; text-align: center; }
+figure img {
+  max-width: 100%;
+  max-height: 95mm;
+  border: 1px solid var(--line);
+  border-radius: 1.5mm;
+}
+figure img.diagram { border: none; max-height: 125mm; width: 100%; }
+figure img.narrow { max-width: 92%; }
+figure img.photo { border: none; max-height: 100mm; }
+
+/* exe 圖示 */
+.iconrow {
+  display: flex; align-items: center; gap: 5mm;
+  margin: 3mm 0 5mm; padding: 3mm 4mm;
+  border: 1px solid var(--line); border-radius: 1.5mm;
+  break-inside: avoid;
+}
+.iconrow > img { width: 16mm; height: 16mm; flex: 0 0 auto; }
+.iconrow p { margin: 0; }
+img.inline-icon { height: 1.35em; width: 1.35em; vertical-align: -0.3em; }
+figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.6mm; }
+figure img.overview { max-height: 110mm; }

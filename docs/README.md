@@ -9,6 +9,7 @@
 
 ### 🎯 使用者文件
 - **[USER_GUIDE.md](USER_GUIDE.md)** - 使用者操作指南（Web UI + CLI）
+- **[delivery/DELIVERY_MANUAL.md](delivery/DELIVERY_MANUAL.md)** - 交付技術文件（給現場工程師／維運，只涵蓋 exe）；`uv run --with markdown --with pypdf python docs/delivery/build_pdf.py` 產出 PDF 至 `output/`
 - **[DIAGNOSTIC_TOOLS_GUIDE.md](DIAGNOSTIC_TOOLS_GUIDE.md)** - 連線診斷工具（`tests/diagnostic_tools.py`、`tests/check_connection.py`）使用指南
 
 ### 💻 開發文件
@@ -86,6 +87,7 @@
 |------|----------|
 | **CLI_PROGRAM_FLOW.md** | 程式流程邏輯變更時 |
 | **USER_GUIDE.md** | 命令、頁面或操作方式變更時 |
+| **delivery/DELIVERY_MANUAL.md** | 介面、設定檔或交付內容變更時（截圖在 `delivery/images/`，改完重跑 build_pdf.py） |
 | **WEB_UI_FEATURE_REFERENCE.md** | 新增 API 端點或頁面時 |
 | **DIAGNOSTIC_TOOLS_GUIDE.md** | 診斷工具功能變更時 |
 | **PACKAGING_SOP.md** | 打包流程、產物名稱或環境變更時 |

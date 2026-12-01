@@ -2,6 +2,23 @@
 
 ---
 
+## [2026-11-30] 新圖示：C 字電源環（網頁分頁與 exe 共用）
+
+`src/version.py` 5.5.0 → **5.5.1**（PATCH：只換圖示；換 `favicon.svg` 必須升版，
+否則瀏覽器沿用舊快取）。
+
+### ✨ 改善
+
+- **新圖示**：品牌藍圓角底、CAPAROC 的 C 做成開口朝右的電源環、環內一道黃色閃電，
+  取代原本的通用閃電圖示。
+- **exe 也有圖示了**：`caparoc.spec` 的兩個 EXE 都加上 `icon=packaging/caparoc.ico`
+  （16～256 px 共 9 個尺寸），原本是 PyInstaller 預設圖示。
+- 新增 `packaging/make_icon.py`：用同一組幾何常數同時產生 `web/static/favicon.svg`
+  與 `packaging/caparoc.ico`，只用標準函式庫（不加 Pillow 依賴）。要改圖改這支腳本後重跑，
+  不要手改產出檔。換圖後檔案總管若仍顯示舊圖示是 Windows 圖示快取，不是打包失敗。
+
+---
+
 ## [2026-11-05] 介面修正：通道滑桿開關、日誌頁改版、被吃掉的按鈕文字
 
 `src/version.py` 5.4.2 → **5.5.0**（MINOR：新增日誌頁功能與 `/api/logs` 欄位，舊參數相容）。

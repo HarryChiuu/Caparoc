@@ -121,6 +121,9 @@ _EXE_COMMON = dict(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    # 由 packaging/make_icon.py 產生，與 web/static/favicon.svg 同一份圖形；
+    # 要改圖改那支腳本，不要手改 .ico
+    icon=str(ROOT / 'packaging' / 'caparoc.ico'),
 )
 
 exe_console = EXE(                    # noqa: F821

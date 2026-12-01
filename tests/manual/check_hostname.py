@@ -21,8 +21,8 @@ Web UI 的「主機名稱」欄目前是唯讀顯示。原廠 EDS（docs/vendor/
    對設備沒有副作用，可以安心在產線上跑。
 
 用法：
-    python tests/manual/check_hostname.py [IP]
-    python tests/manual/check_hostname.py 192.168.50.111
+    uv run python tests/manual/check_hostname.py [IP]
+    uv run python tests/manual/check_hostname.py 192.168.50.111
 """
 import sys
 import struct

@@ -4,9 +4,16 @@
 > **面向讀者**: 開發者、技術維護人員
 > **補充文件**: TODO.md (功能規劃)、CHANGELOG.md (版本歷史)
 
-**當前版本**: v4.2  
-**最後更新**: 2026-08-04  
+**當前版本**: 5.5.1（`src/version.py`）  
+**最後更新**: 2026-12-01  
 **主要開發者**: Harry Chiu
+
+> 📌 **閱讀須知**：本文件依時間累積，部分早期結論後來已被推翻。這些段落**保留原文作為紀錄**，
+> 並以「⚠️ 歷史紀錄」標示，現行做法另行註明；程式碼（`src/`、`web/`）為唯一真相來源。
+>
+> **開發環境**：自 2026-11-04 起改用 **uv**（`pyproject.toml` + `uv.lock`，Python 3.13）。
+> 新機器執行 `uv sync`，指令一律以 `uv run` 執行（例：`uv run python src/caparoc_controller.py`）。
+> 先前的 conda 環境（`sv`、`caparoc`）與 `environment.yml` 均已廢棄；下文提到它們之處皆屬歷史紀錄。
 
 
 
@@ -14,9 +21,16 @@
 
 ## ❌ 已證實無法實作的功能
 
+> ⚠️ **歷史紀錄（2025-10 的早期結論，第 1、2 項已被推翻）**：
+> 現行程式以 **Class 0x0F Parameter Object**（`instance = 5 + ((module-1)*4 + (channel-1))*3 + 1`，attr 1，
+> `connected=True`）寫入額定電流，並以 **Config Assembly Read-Modify-Write** 作為回退路徑
+> （`CaparocBackend._write_nominal_current()`）。詳見 [NOMINAL_CURRENT_IMPLEMENTATION.md](NOMINAL_CURRENT_IMPLEMENTATION.md)。
+> 下列「Too much data」的實驗紀錄保留供參考：當時失敗的確切原因未留下紀錄，但「設備唯讀」的結論已被實機寫入成功推翻；
+> 確實不接受遠端寫入的只有部分模組（連線時由 `_probe_all_modules()` 探測，結果快取於 `config/nominal_probe_cache.json`）。
+
 ### 1. Config Assembly 寫入
 
-**結論**: **Config Assembly (0x66) 是唯讀的**
+**結論（已作廢）**: **Config Assembly (0x66) 是唯讀的**
 
 **實驗過程**:
 - ✅ 可以**讀取** 244 bytes 完整資料
@@ -48,7 +62,7 @@ response = driver.generic_message(
 
 ### 2. Parameter Object 寫入
 
-**結論**: **Parameter Object (Class 0x0F) 也是唯讀的**
+**結論（已作廢）**: **Parameter Object (Class 0x0F) 也是唯讀的**
 
 **實驗過程**:
 - ✅ 可以**讀取** 參數值
@@ -76,7 +90,7 @@ response = driver.generic_message(
 
 **錯誤訊息**: "Too much data" (即使只寫入 1 byte!)
 
-**結論**: 韌體級別的寫入保護
+**結論（已作廢）**: 韌體級別的寫入保護
 
 ---
 
@@ -88,7 +102,7 @@ response = driver.generic_message(
 |----------|------|------|------|------|------|
 | 0x64 (100) | Output | 18 bytes | ✅ | ✅ | 控制資料 |
 | 0x65 (101) | Input | 244 bytes | ✅ | ❌ | 狀態資料 |
-| 0x66 (102) | Config | 244 bytes | ✅ | ❌ | 配置資料（唯讀）|
+| 0x66 (102) | Config | 244 bytes | ✅ | ⚠️ | 配置資料；現行僅作為額定電流寫入的**回退**路徑（主要走 Class 0x0F）|
 
 ### Output Assembly 結構 (Byte 0-17, 共 18 bytes)
 
@@ -96,16 +110,21 @@ response = driver.generic_message(
 Byte 0:   [Main Power]
   bit 7: Release (1=正常操作)
   bit 0: Main power (1=開, 0=關)
-  
-Byte 1:   [CH1-4 控制]
-  bit 7: Release (1=正常操作)
+  （現行程式不寫入 Byte 0，維持 0x00）
+
+Byte 1-16: [模組 1-16 的 CH1-4 控制]（模組 N → Byte N）
+  bit 7: Release (1=正常操作，寫入時一律設為 1)
   bit 3: CH4 (1=開, 0=關)
   bit 2: CH3 (1=開, 0=關)
   bit 1: CH2 (1=開, 0=關)
   bit 0: CH1 (1=開, 0=關)
 
-Byte 2-17: 保留/其他模組
+Byte 17:  未使用
 ```
+
+> `set_channel(module, channel, state)` 以 `byte_offset = module` 定位，寫入後立即讀回 Output Assembly 比對；
+> 連線時 `_sync_output_from_device()` 依 Input Assembly 的實際開關狀態重建全部模組的 byte，
+> 避免首次操作時把同模組其他運作中的通道關掉。
 
 ### Input Assembly 結構 (Byte 0-243, 共 244 bytes)
 
@@ -134,7 +153,7 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
     bit 3: Short-circuit tripping (短路)
     bit 4: Hardware fault (硬體故障)
     bit 5: Total current shutdown (總電流關斷)
-  Byte 1: 額定電流 (1-20A)
+  Byte 1: 額定電流 (A；0 = 空槽，例如 2 通道模組的 CH3/CH4)
   Byte 2: 實際電流 (0.1A 單位, 0-255 = 0.0-25.5A)
 
 模組 1 通道偏移:
@@ -148,6 +167,9 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
   CH2: Byte 21-23
   ...
 ```
+
+> 每模組固定佔 12 bytes（含空槽）。全域通道編號由 `_read_current_status()` 跳過額定為 0 的空槽後
+> 連續編號，並寫入 `_ch_id_map`；`get_module_and_channel()` 優先查表，查無才退回等差公式。
 
 ---
 
@@ -177,12 +199,17 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
 **原理**: 建立 Forward Open 連接，使用 I/O 模式通訊
 
 **問題**:
-- ⚠️ CAPAROC 設備不支援 Forward Open
-- ⚠️ 僅支援 Explicit Messaging (Unconnected Send)
+- ⚠️ CAPAROC 設備不支援 I/O（Implicit）連線
+- ⚠️ 僅使用 Explicit Messaging（`generic_message`）
 
-**結論**: 
-- 程式中保留嘗試邏輯（靜默失敗）
+**結論**:
+- Implicit 相關邏輯已移除，只剩 `implicit_mode_enabled = False` 旗標（`set_channel()` 內的分支永遠不會走到）
 - 實際使用 Explicit Messaging (`generic_message`)
+- 連線模式依物件而異（實測）：
+  - Assembly 一般讀寫（0x64/0x65）：`connected=False`（0x65 也接受 `connected=True`，`_activate_connection_state()` 與心跳即用此模式）
+  - Identity (0x01)、Parameter Object (0x0F)、TCP/IP Interface (0xF5)、Ethernet Link (0xF6)：**只接受 `connected=True`**
+    （0xF5 用 `connected=False` 會回 `Too much data`）
+  - 連線後 `_activate_connection_state()` 必須先送一次 `connected=True` 的讀取，後續控制命令才會生效
 
 ---
 
@@ -191,10 +218,10 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
 **原理**: 監測 Input Assembly Byte 0 Bit 7，等待設備完成配置處理後再驗證。
 
 **問題**:
-- ❌ 監測等待耗時最多 5 秒（太慢）
+- ❌ 監測等待耗時最多 10 秒（`max_wait=10.0`，太慢）
 - ❌ 實測發現 Config Assembly 寫入後設備幾乎是即時應用的，Bit 7 根本不會被設為 1
 
-**結論**: 方法仍保留在程式碼中（`_wait_for_config_processing()`）備用，但 `set_nominal_current` 改為直接 `sleep(0.5)` + 輪詢驗證（最多 3 秒），實測 0.5s 內即可確認。
+**結論**: 方法仍保留在程式碼中（`_wait_for_config_processing()`，目前全 repo 無呼叫端）備用，`set_nominal_current` 改為 `sleep(_NOMINAL_VERIFY_INTERVAL=0.5)` + 輪詢驗證（最多 `_NOMINAL_VERIFY_ATTEMPTS=6` 次、共 3 秒），實測 0.5s 內即可確認。
 
 ---
 
@@ -211,7 +238,14 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
 
 ### 額定電流設定
 
-**最終方案**: **手動設定 + 程式驗證**
+> ⚠️ **歷史紀錄**：下列「手動設定 + 程式驗證」是 Class 0x0F 寫入成功之前的方案。
+> **現行方案**：`init <ch> <amps>`（CLI）或 Web「通道設定」頁會**實際寫入**額定電流——
+> Class 0x0F Parameter Object 為主、Config Assembly Read-Modify-Write 回退，寫入後輪詢 Input Assembly 驗證。
+> 有效範圍：模組型號範圍（HTTP `/webif/systeminfo` 解析）優先，否則用 `config/config.json` 的
+> `nominal_current.min/max`（預設 1-20A）；固定額定型號直接拒絕。
+> 手動按鈕設定仍適用於探測為 read-only 的模組。
+
+**當時方案**: **手動設定 + 程式驗證**
 
 1. **設定步驟（在設備上）**:
    - 長按 PWR 鍵 3 秒（解鎖）
@@ -226,10 +260,11 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
    ✅ CH2 額定電流: 4A
    ```
 
-3. **程式中的 `init` 命令**:
+3. **程式中的 `init` 命令**（當時）:
    - **不會**自動設定電流
    - **僅顯示**手動設定指引
    - 這是最實用的方式
+   - （現行 `init` 會實際寫入，見上方註記）
 
 ---
 
@@ -245,9 +280,16 @@ Byte 6+:  通道狀態 (每個通道 3 bytes)
 
 #### 最終實作方案
 
-**修改靜態 IP**（`set_device_ip()`）：
-1. 寫入 Attr 5（IP/Subnet/Gateway）— `connected=True`
-2. 寫入 Attr 3 = `0x00000000`（Static 模式）— 設備 IP 改變後連線中斷，此步例外視為成功
+**修改靜態 IP**（`set_device_ip()`，現行順序）：
+1. 寫入 Attr 3 = `0x00000000`（切為 Static 模式）— 設備**明確回 CIP 錯誤**則中止
+2. 寫入 Attr 5（IP / Subnet / Gateway / NS1=0 / NS2=0 / 空 Domain Name）— `connected=True`
+   - 設備回 CIP 錯誤 → 失敗
+   - 送出後連線中斷而拋例外 → `success=True, unverified=True`（IP 改變時屬正常，由呼叫端探測新 IP 確認，
+     見 `caparoc_ip_core.wait_for_device()`）
+
+> ⚠️ 2026-08-04 初版的順序是「Attr 5 → Attr 3」，後來發現設備處於 DHCP 模式時會拒絕寫入 Attr 5
+> （`Object state conflict`），導致從 DHCP 切回靜態 IP 永遠失敗，因此改為**先 Attr 3 再 Attr 5**。
+> 寫入失敗與「成功但斷線」的區分由 `_cip_set_detail()` 的 `was_exception` 旗標負責。
 
 **切換 DHCP**（`set_device_dhcp()`）：
 1. 寫入 Attr 3 = `0x00000002`（DHCP 模式）— 設備立即 RST 並發出 DHCP Discover
@@ -289,14 +331,18 @@ socket.inet_aton("192.168.50.111")[::-1]   # Big→LE
 
 第一次使用 `connected=True` 時，Attr 5 寫入成功 → 設備 IP 立即改變 → 連線中斷 → Attr 3 第二次寫入拋出 `failed to send message` → 程式誤判為失敗。
 
-解法：Attr 5 寫入成功後先設 `result['success'] = True`，後續連線中斷的例外以 `pass` 略過。
+當時解法：Attr 5 寫入成功後先設 `result['success'] = True`，後續連線中斷的例外以 `pass` 略過。
+（現行改由 `_cip_set_detail()` 區分「設備回錯誤」與「送出後拋例外」，後者標記 `unverified=True`。）
 
 **試錯 4：寫入順序**
 
 初版順序：Attr 3（切 Static）→ Attr 5（寫 IP）  
 問題：設備可能在 Attr 3 切換時套用舊 Attr 5，忽略後續寫入。
 
-修正順序：**Attr 5（寫 IP）→ Attr 3（觸發切換）**
+修正順序（當時）：**Attr 5（寫 IP）→ Attr 3（觸發切換）**
+
+> ⚠️ **已再次修正**：此順序在 DHCP 模式下會被拒（Attr 5 回 `Object state conflict`），
+> 現行程式改回 **Attr 3 → Attr 5**，見上方〈最終實作方案〉。
 
 #### 關鍵 Wireshark 觀察
 
@@ -313,8 +359,8 @@ PhoenixConta → Broadcast  ARP Announcement for 192.168.50.111  × 2
 
 #### 待實作
 
-- [ ] DHCP → 靜態 IP 切換（目前寫入後設備行為待驗證）
-- [ ] 整合進主程式 CLI（`setting [4]` 選單）
+- [x] DHCP → 靜態 IP 切換（先 Attr 3 再 Attr 5）
+- [x] 整合進主程式 CLI（`setting` → `[4] 硬體 IP 修改`）與 Web「IP 設定」頁
 
 ---
 
@@ -410,34 +456,42 @@ def get_channel_offset(module, channel):
 3. pycomm3 安裝
 4. CIP 連接測試
 
+**位置**: `tests/check_connection.py`（目標 IP 預設讀 `config/config.json` 的 `device.default_ip`）
+
 **使用**:
 ```bash
-python check_connection.py
+uv run python tests/check_connection.py
 ```
+
+其他診斷工具見 [DIAGNOSTIC_TOOLS_GUIDE.md](DIAGNOSTIC_TOOLS_GUIDE.md) 與 `tests/manual/`。
 
 ---
 
 ## 📝 文件結構
 
 ```
-Caparoc_breaker_control/
-├── README.md                           # 專案概述
-├── INTERACTIVE_TEST_GUIDE.md           # 互動測試指南
-├── check_connection.py                 # 連接診斷工具
-├── src/
-│   └── caparoc_controller.py           # 主程式 (2438 行)
-├── docs/
-│   ├── MAIN_POWER_CONTROL.md           # 主開關技術細節
-│   ├── TROUBLESHOOTING_CONNECTION.md   # 連接問題排查
-│   ├── DEVELOPMENT_NOTES.md            # 本文件
-│   ├── CHANGELOG.md                    # 版本歷史
-│   └── TODO.md                         # 待辦事項
-└── tests/                              # 測試
+Caparoc5/
+├── README.md                    # 專案概述
+├── pyproject.toml / uv.lock     # 依賴（uv 管理）；requirements.txt 由 uv.lock 產生，僅供備用
+├── config/                      # config.json（使用者設定）、config.example.json、nominal_probe_cache.json
+├── src/                         # CLI 與後端（見下方〈現行架構〉）
+├── web/                         # FastAPI Web UI（app.py、templates/、static/）
+├── packaging/                   # PyInstaller 打包（build.ps1）
+├── tests/                       # pytest 測試、check_connection.py、diagnostic_tools.py
+│   └── manual/                  # 需實機 / 管理員權限的手動診斷腳本
+└── docs/
+    ├── CHANGELOG.md             # 版本歷史
+    ├── TODO.md                  # 待辦事項
+    ├── DEVELOPMENT_NOTES.md     # 本文件
+    ├── CLI_PROGRAM_FLOW.md      # CLI 程式流程
+    ├── NOMINAL_CURRENT_IMPLEMENTATION.md
+    ├── WEB_UI_FEATURE_REFERENCE.md / USER_GUIDE.md / DIAGNOSTIC_TOOLS_GUIDE.md / PACKAGING_SOP.md
+    └── history/                 # 已過時的早期文件（TROUBLESHOOTING_CONNECTION.md 等）
 ```
 
 ---
 
-## 🏗️ 現行架構（2026-05-25 更新）
+## 🏗️ 現行架構（2026-12-01 更新）
 
 > 重構過程與動機詳見 `CHANGELOG.md` Phase 3.5 條目。
 
@@ -445,16 +499,24 @@ Caparoc_breaker_control/
 
 ```
 src/
-├── caparoc_backend.py     ← CaparocBackend（裝置邏輯，~750 行）
-├── caparoc_controller.py  ← CaparocController(CaparocBackend)（CLI 包裝層，~874 行）
-└── logging_manager.py     ← 日誌管理
+├── caparoc_backend.py     ← CaparocBackend（裝置邏輯，~2550 行）
+├── caparoc_controller.py  ← CaparocController(CaparocBackend)（CLI 包裝層，~970 行）
+├── caparoc_http.py        ← 設備 HTTP /webif（模組型號、處理資料）
+├── caparoc_ip_core.py     ← IP 探索 / 寫入後確認（CLI 工具與 Web 共用）
+├── caparoc_ip_config.py   ← 獨立 IP 設定工具（含新設備初始設定，需 scapy）
+├── app_config.py          ← config/config.json 載入、預設值、寫回
+├── logging_manager.py     ← 日誌管理（.log + .jsonl、未捕捉例外寫入 log）
+├── paths.py               ← 路徑解析（開發模式 / 打包後）
+├── console_io.py          ← force_safe_stdio()（cp950 / windowed exe 防護）
+└── version.py             ← 版本號單一來源
 
 web/
-├── app.py                 ← FastAPI 服務（~550 行）
-├── templates/index.html   ← Vue 3 CDN 頁面（~600 行）
+├── app.py                 ← FastAPI 服務（~1760 行）
+├── templates/index.html   ← Vue 3 頁面（~1730 行）
 └── static/
-    ├── js/app.js          ← Vue 3 應用邏輯（~900 行）
-    └── css/style.css      ← 樣式
+    ├── js/app.js          ← Vue 3 應用邏輯（~2100 行）
+    ├── css/style.css      ← 樣式
+    └── vendor/            ← Vue / Chart.js / Hammer / zoom plugin（本機檔案，不走 CDN）
 ```
 
 **繼承關係**：`CaparocController → CaparocBackend → object`
@@ -463,34 +525,48 @@ web/
 
 | 類別 | 職責 | 可被使用 |
 |------|------|----------|
-| `CaparocBackend` | 裝置通訊、狀態讀取、通道控制、監控 | CLI + Web UI |
+| `CaparocBackend` | 裝置通訊、狀態讀取、通道控制、額定電流、監控、0xF5 網路設定、長駐連線 `connect()`/`disconnect()` | CLI + Web UI |
 | `CaparocController` | CLI 命令迴圈、IP 設定互動、幫助文字 | 僅 CLI |
 | `web/app.py` | FastAPI 路由、WebSocket、內容樣板 | 僅 Web UI |
 
-CLI 專屬方法：`_show_help_message()`、`_configure_device_ip()`、`_validate_ip()`、`run()`
+CLI 專屬方法：`run()`、`_show_help_message()`、`_configure_device_ip()`、`_validate_ip()`、`_ask_save_default_ip()`、
+`_handle_setting_connip()`、`_handle_settingdeviceip_command()`、`_handle_write_device_ip()`、`show_device_info()`、`show_network_info()`。
+完整流程見 [CLI_PROGRAM_FLOW.md](CLI_PROGRAM_FLOW.md)。
 
 > Phase 3.6.2（2026-05-14）：`caparoc_controller.py` 已將全部 shadow 方法刪除，從 2387 行減少至 874 行（-63%）。
+> 之後新增 `setting` 選單、`device info`／`network info` 等 CLI 功能，目前約 970 行。
+> `CaparocController.__init__` 仍重複指定一次後端已有的屬性（無害的冗餘）。
+
+#### CLI 的連線旗標與通道地圖（5.5.2 修正）
+
+`is_connected`（= `_connected and driver is not None`）原本只在 `connect()`（Web 路徑）中設為 True，
+CLI 的 `run()` 用 `with CIPDriver(...)` 自行連線、從不設定它，導致 CLI 的 `device info`／`network info`
+一律顯示「尚未連線」；CLI 啟動時也不建 `_ch_id_map`，2／4 通道混裝時編號會錯開。
+5.5.2 起 `run()` 在啟動心跳後設 `_connected = True`，並在全域狀態檢查後呼叫一次 `_read_current_status()`。
+仍未做的：CLI 不呼叫 `_load_module_ranges()`／`_probe_all_modules()`，`init` 只套用全域額定範圍。
 
 ---
 
 ## 🔮 未來改進方向
 
+> 📌 以下為 2026-05 時的清單，狀態已更新；最新規劃以 [TODO.md](TODO.md) 為準。
+
 ### 優先級 1: Web UI 完善（Phase 4.3）
 
-- [ ] 設定值外部化（`config.yaml`）
+- [x] 設定值外部化——最後採用單一 `config/config.json`（`app_config.py`），而非 `config.yaml`（2026-09-01）
 - [ ] 視覺一致性與元件統一化
 - [ ] 行動裝置基本支援
 
 ### 優先級 2: CLI 功能補齊（Phase 4.4）
 
-- [ ] `device info` 指令（`get_device_info()`）
-- [ ] `network info` 指令（`get_network_info()`）
-- [ ] `show channel <n>` 詳細資訊（`show_channel_detail()`）
+- [x] `device info` 指令（`get_device_info()`，2026-09-01；CLI 中受 `is_connected` 問題影響，見上方）
+- [x] `network info` 指令（`get_network_info()`，2026-09-01；同上）
+- [x] 單一通道詳細資訊——實作為 `s <ch>`（`show_channel_detail()`，2026-09-05）
 
 ### 優先級 3: 多設備管理（Phase 4.5）
 
-- [ ] 支援多個 CAPAROC 設備同時連線
-- [ ] Web UI 設備切換介面
+- [x] 支援多台 CAPAROC 設備同時連線（一個 port、多個分頁，每頁釘一台；上限 `web.max_devices`，2026-09-15）
+- [x] Web UI 設備切換介面（連線設定頁的最近連線清單 / 直接輸入 IP 開新分頁）
 
 ---
 
@@ -506,14 +582,21 @@ CLI 專屬方法：`_show_help_message()`、`_configure_device_ip()`、`_validat
 > - 影響程式可攜性：打包後的工具需要使用者額外安裝系統驅動
 >
 > **目前已完成的探索（保留供日後參考）**：
-> - `tests/manual/check_scapy_dcp.py`：診斷腳本，已確認 scapy 2.7.0 可在 sv 環境安裝
+> - `tests/manual/check_scapy_dcp.py`：診斷腳本，已確認 scapy 2.7.0 可在當時的 conda `sv` 環境安裝
+>   （現行環境為 uv，scapy 2.8.0 已列為 `pyproject.toml` 的正式依賴）
 > - 設備 MAC 可取得（`cc:cc:ea:8b:5f:18`），ping / ARP 正常
 > - DCP Identify 廣播因缺 Npcap 未能測試，設備是否回應 DCP 尚未確認
 >
 > **替代方案建議**：使用 Phoenix Contact 官方工具 **PRONETA Basic**（免費）設定設備 IP。
 > `setting [2]` CLI 選項改為顯示導向說明，不實際寫入。
+>
+> ⚠️ **後續發展（歷史紀錄）**：此方案的前提「CIP 0xF5 不可用」後來被推翻——改用 `connected=True` 後
+> 0xF5 可正常讀寫（見上方〈IP 設定（CIP Class 0xF5）〉），CLI `setting [4]` 與 Web「IP 設定」頁現已走 CIP 寫入。
+> 實測此設備也**不接受** PROFINET DCP Set IP（見 CHANGELOG 2026-08-11）。scapy 目前只用於
+> `caparoc_ip_config.py`／`caparoc_ip_core.py` 的網卡列舉與 MAC 偵測（新設備初始設定），不用於寫 IP。
+> 以下設計保留供參考，**未實作**。
 
-**背景**: CIP Class 0xF5 實測不可用，原廠建議改用 scapy 發送 PROFINET DCP 封包（Layer 2 Ethernet）。
+**背景（當時）**: CIP Class 0xF5 實測不可用，原廠建議改用 scapy 發送 PROFINET DCP 封包（Layer 2 Ethernet）。
 
 #### 為何 PROFINET DCP 可行
 
@@ -576,9 +659,8 @@ DCP Block (IP Suite):
 
 #### 相依套件
 
-```bash
-pip install scapy
-```
+scapy 已列在 `pyproject.toml` 的 `dependencies`，`uv sync` 即會安裝，不需另外 `pip install`。
+（Windows 上 Layer 2 收發仍需另裝 **Npcap** 驅動，這點不受套件管理方式影響。）
 
 ⚠️ **Windows 需要管理員身份執行**（scapy 使用 raw socket）。  
 ✅ 若無管理員權限，`set_device_ip()` 應捕捉 PermissionError 並回傳明確錯誤訊息。
@@ -675,14 +757,15 @@ pip install scapy
 
 - **型號**: CAPAROC PM (EtherNet/IP)
 - **通訊**: EtherNet/IP (Port 44818)
-- **支援模組**: 1-16 個（每個 4 通道）
-- **電流範圍**: 1-20A（標稱），0-25.5A（實際）
+- **支援模組**: 1-16 個（每個最多 4 通道；2 通道模組的 CH3/CH4 額定為 0，視為空槽）
+- **電流範圍**: 額定依模組型號（程式預設全域範圍 1-20A，見 `config.json` 的 `nominal_current`）；實際電流 0-25.5A
 
 ### 已知問題
 
-1. **Config Assembly 唯讀** - 無法透過網路修改配置
-2. **Parameter Object 唯讀** - 額定電流必須手動設定
+1. ~~**Config Assembly 唯讀**~~ - 已推翻；現作為額定電流寫入的回退路徑
+2. ~~**Parameter Object 唯讀**~~ - 已推翻；Class 0x0F 為額定電流主要寫入路徑。部分模組（探測為 read-only）仍需手動旋鈕設定
 3. **No Implicit Messaging** - 僅支援 Explicit Messaging
+4. ~~**CLI `device info` / `network info` 顯示「尚未連線」**~~ - 5.5.2 已修正
 
 ### 聯絡方式
 
@@ -692,16 +775,14 @@ pip install scapy
 
 ---
 
-**文件版本**: 2.2  
+**文件版本**: 2.3  
 **建立日期**: 2025-10-29  
-**最後更新**: 2026-05-25  
-**適用程式版本**: v4.2（Phase 4.2 架構）
+**最後更新**: 2026-12-01  
+**適用程式版本**: 5.5.1
 
 ---
 
 ## 2026-05-18 ── Web UI 開發踩坑：編碼、渲染與快取問題
-
-## 2026-05-18 ── Web UI 編碼與渲染問題紀錄
 
 ### 問題一：`index.html` 中文亂碼
 
@@ -799,9 +880,12 @@ pathlib.Path("index.html").write_text("\n".join(lines[:end+1]) + "\n", encoding=
 
 2. 在 HTML 中對靜態資源加入版本查詢參數（cache busting）：
    ```html
-   <link rel="stylesheet" href="/static/css/style.css?v=4.2.2" />
-   <script src="/static/js/app.js?v=4.2.2"></script>
+   <link rel="stylesheet" href="/static/css/style.css?v={{ app_version }}" />
+   <script src="/static/js/app.js?v={{ app_version }}"></script>
    ```
+   > 現行做法：`web/app.py` 的 `_render_index()` 在啟動時把 `{{ app_version }}` 換成
+   > `src/version.py` 的版號（不再手改數字）。因此**改到 `web/templates` 或 `web/static` 時一定要升版號**，
+   > 否則瀏覽器沿用舊快取。
 
 3. 緊急處理：瀏覽器按 `Ctrl+Shift+R` 強制重整（繞過快取）。
 
@@ -814,7 +898,7 @@ pathlib.Path("index.html").write_text("\n".join(lines[:end+1]) + "\n", encoding=
 | 寫含中文的 UTF-8 檔案 | PowerShell `Set-Content -Encoding UTF8` | Python `Path.write_text(encoding="utf-8")` |
 | 讀含中文的 UTF-8 檔案 | PowerShell `Get-Content`（不帶參數） | Python `open(encoding="utf-8")` 或 PowerShell `Get-Content -Encoding UTF8` |
 | 移除 BOM | 直接截斷 | Python `codecs.open('utf-8-sig')` 讀取再 `'utf-8'` 寫回 |
-| 靜態資源更新後快取 | 不處理 | 更新 `?v=X.X.X` 版本參數 |
+| 靜態資源更新後快取 | 不處理 | 升 `src/version.py` 的 `__version__`（`?v=` 自動跟著變） |
 
 ---
 
@@ -854,7 +938,8 @@ In-memory buffer（`_LOG_BUFFER: deque`）**只從 web server 啟動那一刻開
 ```python
 def _preload_log_file(max_lines: int = 400) -> None:
     today = date.today().strftime("%Y-%m-%d")
-    log_path = ROOT_DIR / "logs" / f"caparoc_{today}.log"
+    # 現行：走 config 的 logging.log_dir（相對路徑以 DATA_DIR 為基準），與 logging_manager 一致
+    log_path = resolve_data_dir(app_config.get("logging", "log_dir"), LOG_DIR) / f"caparoc_{today}.log"
     if not log_path.exists():
         return
     lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -915,14 +1000,15 @@ def _preload_log_file(max_lines: int = 400) -> None:
 | `CTRL` | 通道開關操作 | `caparoc_backend.py` |
 | `INIT` | 額定電流初始化 | `caparoc_backend.py` |
 | `SETTING` | IP 設定變更 | `caparoc_controller.py` |
-| `SYS` | 系統層級（log 啟動訊息等） | `logging_manager.py` |
+| `SYS` | 系統層級（log 啟動 / 清除訊息、CLI 啟動時的全域狀態錯誤與警告、程式退出）；未帶 `log_module` 時的預設值 | `logging_manager.py`、`caparoc_controller.py` |
+| `CRASH` | 未捕捉例外（主執行緒 / 背景執行緒） | `logging_manager.install_crash_logging()` |
 
 ---
 
 ### Web Log API 設計
 
 ```
-GET  /api/logs?level=all|warn|error&limit=N&offset=N
+GET  /api/logs?level=all|info|system|warning|warn|error&limit=N&offset=N&q=關鍵字&since_id=N
 POST /api/logs/clear
 ```
 
@@ -943,10 +1029,15 @@ FastAPI 使用 `asyncio.to_thread()` 時，WebSocket 推送和 HTTP API 請求�
 **修正**（commit b779752）：`self._cip_lock = threading.Lock()`
 
 ```python
-# get_network_info()、get_device_info()：每個 _rd() 呼叫都持鎖
-def _rd(self, class_id, instance, attr):
+# 現行：所有單次讀寫走 _cip_get / _cip_set / _cip_set_detail，鎖由方法自己持有，
+# 呼叫端不必（也不該）自行 `with self._cip_lock`
+def _cip_get(self, class_code, instance, attribute, connected=False, driver=None):
+    ...
     with self._cip_lock:
-        return self.driver.generic_message(...)
+        resp = drv.generic_message(service=0x0E, ...)
+    ...
+# （2026-05-25 初版是在 get_network_info()/get_device_info() 的區域 _rd() 內各自持鎖，
+#   2026-08-26 收斂為上述共用方法）
 
 # _read_current_status()：允許逾時讓出，不阻塞 WebSocket 推送
 def _read_current_status(self):
@@ -959,6 +1050,9 @@ def _read_current_status(self):
 ```
 
 **規則**：任何呼叫 `generic_message()` 的方法都必須持鎖，無例外。
+Read-Modify-Write（`_write_nominal_current()` 的 Config Assembly 回退、`update_config_parameter()`）
+必須在**同一次**持鎖內完成讀與寫，不可拆成 `_cip_get` + `_cip_set`（兩者各自上鎖，中間有空隙）。
+心跳執行緒同樣持此鎖，且不捕捉 driver 參數、每圈重讀 `self.driver`（斷線後為 None）。
 
 ---
 
@@ -1009,18 +1103,21 @@ WebSocket handler 收到 `None` 時，自動呼叫 `backend.disconnect()`，讓�
 
 ### 4. Chart.js + chartjs-plugin-zoom 整合
 
-**套件版本**（均透過 CDN 載入，無 npm）：
+**套件版本**（現行放在 `web/static/vendor/` 的本機檔案，無 npm、不走 CDN，離線現場也能用）：
 
-| 套件 | 版本 | CDN |
-|------|------|-----|
-| Chart.js | 4.4.6 | jsdelivr |
-| chartjs-plugin-zoom | 1.2.1 | jsdelivr |
-| Hammer.js | 2.0.8 | cdnjs（zoom 的 touch 相依） |
+| 套件 | 版本 | 檔案 |
+|------|------|------|
+| Chart.js | 4.4.6 | `vendor/chart.umd.min.js` |
+| chartjs-plugin-zoom | 2.2.0 | `vendor/chartjs-plugin-zoom.min.js` |
+| Hammer.js | 2.0.8 | `vendor/hammer.min.js`（zoom 的 touch 相依） |
+| Vue | 3.5.42 | `vendor/vue.global.prod.js` |
+
+（2026-05-21 初版為 CDN 載入、zoom plugin 1.2.1。）
 
 **注意事項**：
 - `chartjs-plugin-zoom` 必須在 `Chart.js` **之後**、`Chart.register()` **之前**載入
 - Hammer.js 必須先於 chartjs-plugin-zoom 載入（否則觸控縮放失效）
 - zoom 重置按鈕：`chartInstance.resetZoom()`
 - 雙 Y 軸設定：`scales: { y: { position: 'left' }, y1: { position: 'right', grid: { drawOnChartArea: false } } }`
-- 歷史資料來源：`GET /api/history?minutes=N`（最多 30 分鐘，後端 `_history_buffer`）
+- 歷史資料來源：`GET /api/history?minutes=N&ip=...`（最多 30 分鐘；後端 `_history_buffers` 每台設備一份 `deque(maxlen=1800)`）
 

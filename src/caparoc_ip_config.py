@@ -14,8 +14,8 @@ CAPAROC IP 設定工具
   [0] 離開
 
 用法：
-  python src/caparoc_ip_config.py               # 顯示主選單
-  python src/caparoc_ip_config.py 192.168.50.221  # 直連指定 IP，略過主選單
+  uv run python src/caparoc_ip_config.py               # 顯示主選單
+  uv run python src/caparoc_ip_config.py 192.168.50.221  # 直連指定 IP，略過主選單
 """
 
 import sys
@@ -98,7 +98,7 @@ def _print_discover_stage(stage: str, info: dict) -> None:
 def run_discovery() -> str | None:
     devices = discover(timeout=2.0, on_stage=_print_discover_stage)['devices']
     if not devices:
-        print("  ❕ 未發現設備。可手動指定：python src/caparoc_ip_config.py <IP>")
+        print("  ❕ 未發現設備。可手動指定：uv run python src/caparoc_ip_config.py <IP>")
         return None
     print(f"\n  {'#':>2}  {'IP 位址':<18}  產品名稱")
     print("  " + "-"*50)
@@ -175,7 +175,7 @@ def set_static_ip(driver, backend: CaparocBackend):
     if result['success']:
         print("  ✅ 指令送出完成！")
         if not _wait_for_device(new_ip):
-            print(f"  ⚠️  請稍後重試：python src/caparoc_ip_config.py {new_ip}")
+            print(f"  ⚠️  請稍後重試：uv run python src/caparoc_ip_config.py {new_ip}")
     else:
         print(f"  ❌ 寫入失敗: {result['error']}")
 
@@ -435,7 +435,7 @@ def _provision_new_device():
 
     if not _check_scapy():
         print("  ❌ 缺少 scapy，無法選擇網卡 / 自動偵測設備 MAC")
-        print("     請執行：pip install scapy")
+        print("     請在專案目錄執行：uv sync（scapy 已列在 pyproject.toml）")
         return
 
     iface = _pick_iface()
@@ -496,7 +496,7 @@ def _provision_new_device():
         print(f"\n  mini DHCP server 已啟動（按 Ctrl+C 中斷）")
         print(f"  ⏳ 等待設備自動送出 DHCP Discover（設備會自動重試，通常不需操作）")
         print(f"  ⚡ 若久候沒有反應，可重插設備網路線以強制立即重試")
-        print(f"     或在另一個終端機執行: python src/caparoc_ip_config.py <目前IP> → [3] 切 DHCP")
+        print(f"     或在另一個終端機執行: uv run python src/caparoc_ip_config.py <目前IP> → [3] 切 DHCP")
 
         try:
             got = _serve_dhcp(sock, server_ip, target_mac, assign_ip, subnet)
@@ -526,7 +526,7 @@ def _provision_new_device():
                 print(f"  ❌ 設定失敗: {result['error']}")
     except Exception as e:
         print(f"  ⚠️  CIP 連線失敗: {e}（設備可能仍需幾秒才上線，請稍後重試）")
-        print(f"     python src/caparoc_ip_config.py {assign_ip}")
+        print(f"     uv run python src/caparoc_ip_config.py {assign_ip}")
 
 # ── 主程式 ─────────────────────────────────────────────────
 

@@ -10,10 +10,9 @@ CAPAROC 診斷工具集
 3. compare_assemblies() - 對比 Input/Output/Config Assembly
 4. test_config_write_methods() - 測試各種 Config 寫入方法
 5. diagnose_config_assembly_write() - 診斷 Config Assembly 寫入問題
-6. test_led_button_method() - 測試 LED 按鈕模擬方法
 
 使用方式:
-    python tests/diagnostic_tools.py
+    uv run python tests/diagnostic_tools.py
 
 作者: Harry
 日期: 2025-11-13
@@ -51,6 +50,9 @@ class CaparocDiagnostics:
         print(f"\n正在連接到 {self.device_ip}...")
         try:
             self.driver = CIPDriver(self.device_ip)
+            # CIPDriver() 只建立物件、不連線；不 open() 的話之後每個
+            # generic_message() 都會丟 CommError: failed to send message
+            self.driver.open()
             print(f"✅ 連接成功！\n")
             return True
         except Exception as e:

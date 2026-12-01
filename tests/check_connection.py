@@ -102,7 +102,7 @@ def check_cip_driver():
         return True
     except ImportError:
         print(f"      ❌ pycomm3 未安裝")
-        print(f"         請執行: pip install pycomm3")
+        print(f"         請在專案目錄執行: uv sync")
         return False
 
 def check_device_connection(host):
@@ -189,8 +189,8 @@ def main():
     if passed == total:
         print("✅ 所有檢查通過! 設備連接正常")
         print("\n你可以運行:")
-        print("  python web/app.py              # Web UI（瀏覽器操作）")
-        print("  python src/caparoc_controller.py   # CLI")
+        print("  uv run python web/app.py              # Web UI（瀏覽器操作）")
+        print("  uv run python src/caparoc_controller.py   # CLI")
     else:
         print("❌ 部分檢查失敗")
         print("\n💡 建議:")
@@ -210,7 +210,7 @@ def main():
         
         if not results['driver']:
             print("\n3. pycomm3 未安裝:")
-            print("   執行: pip install pycomm3")
+            print("   在專案目錄執行: uv sync")
         
         if not results['connection'] and results['driver']:
             print("\n4. CIP 連接失敗:")

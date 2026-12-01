@@ -14,7 +14,7 @@ PROFINET DCP / scapy 前期診斷測試
         uv run python tests/manual/check_scapy_dcp.py
 
     或指定設備 IP（預設 192.168.2.111）：
-        python tests/manual/check_scapy_dcp.py 192.168.2.200
+        uv run python tests/manual/check_scapy_dcp.py 192.168.2.200
 """
 
 import sys
@@ -43,7 +43,7 @@ def step1_check_scapy():
         print("  ✅ scapy 匯入成功")
     except ImportError:
         print("  ❌ scapy 未安裝")
-        print("     請執行: pip install scapy")
+        print("     請在專案目錄執行: uv sync")
         return False
 
     # 1-b: 管理員權限（Windows）

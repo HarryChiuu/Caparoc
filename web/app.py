@@ -3,13 +3,13 @@
 CAPAROC Web UI 服務 (Phase 4.0)
 
 直接執行（自動開啟瀏覽器）：
-    python web/app.py
+    uv run python web/app.py
 
 Demo 模式（不需要實際設備）：
-    python web/app.py --demo
+    uv run python web/app.py --demo
 
 或用 uvicorn（從專案根目錄）：
-    uvicorn web.app:app --reload --port 8000
+    uv run uvicorn web.app:app --reload --port 8001   # 注意：此方式不讀 web.port
 """
 
 import sys
@@ -692,8 +692,10 @@ def api_recent_delete(ip: str):
 async def api_device_network(ip: str = Query(default=None)):
     """讀取設備網路資訊（TCP/IP Interface + MAC）。"""
     if _DEMO_MODE:
-        return {"ip": "192.168.2.111", "subnet": "255.255.255.0", "gateway": "192.168.2.1",
-                "mac": "00:A0:45:DE:MO:01", "hostname": "CAPAROC-DEMO", "dhcp": False}
+        # 欄位集合須與 get_network_info() 一致（前端讀 subnet_mask，不是 subnet）
+        return {"ip": "192.168.2.111", "subnet_mask": "255.255.255.0",
+                "gateway": "192.168.2.1", "dns1": None, "dns2": None,
+                "hostname": _demo_hostname, "mac": "00:A0:45:DE:00:01"}
     dev = get_backend(ip)
     if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
@@ -705,8 +707,19 @@ async def api_device_network(ip: str = Query(default=None)):
 async def api_device_info(ip: str = Query(default=None)):
     """讀取設備識別資訊與全域設定參數（Identity Object + Class 0x0F 全域設定）。"""
     if _DEMO_MODE:
-        return {"vendor": "Phoenix Contact", "product_name": "CAPAROC-PM-EIP [DEMO]",
-                "serial": "DEMO-0000", "revision": "1.0", "firmware": "V1.00"}
+        # 結構須與 get_device_info() 一致（前端讀 identity.* / system_config.*）；
+        # 識別值取自 docs/vendor/CAPAROC_PM_EIP.eds
+        return {
+            "identity": {
+                "vendor_id": 562, "device_type": 12, "product_code": 8424,
+                "revision_major": 1, "revision_minor": 1,
+                "serial_number": 0, "product_name": "CAPAROC PM EIP [DEMO]",
+            },
+            "system_config": {
+                "param_lock": 0, "ui_lock": 0,
+                "switch_on_delay_ms": 0, "operating_mode": 0,
+            },
+        }
     dev = get_backend(ip)
     if not dev.is_connected:
         raise HTTPException(status_code=503, detail="設備未連線")
@@ -1637,8 +1650,10 @@ async def ws_status(websocket: WebSocket, ip: str = Query(default=None)):
         # 讓出歷史寫入者的位置，下一條看同一台的連線會接手
         if _history_writer.get(key) == id(websocket):
             _history_writer.pop(key, None)
-        # 最後一個客戶端斷線 → 啟動倒數，逾時自動 shutdown
-        if _ws_client_count <= 0:
+        # 最後一個客戶端斷線 → 啟動倒數，逾時自動 shutdown。
+        # ws_idle_shutdown <= 0 代表停用（app_config.py 的註解如此約定）；
+        # 沒擋的話會 sleep(0) 後立刻關機，與設定意圖相反。
+        if _ws_client_count <= 0 and _WS_IDLE_TIMEOUT > 0:
             _ws_auto_task = asyncio.create_task(_ws_idle_shutdown())
 
 
@@ -1742,7 +1757,7 @@ if __name__ == "__main__":
     #
     # 用 execv 而非另外 spawn 一個子行程：exe 打包後只有這一支執行檔，
     # 沒有 python.exe 可呼叫；execv 直接用同一支執行檔＋新參數取代目前
-    # 行程，開發模式（python web/app.py）與打包後（sys.executable 是
+    # 行程，開發模式（uv run python web/app.py）與打包後（sys.executable 是
     # exe 自己）都適用，不必分兩套邏輯。
     if _RESTART_ARGV is not None:
         print(f"[CAPAROC] 重新啟動並切換模式... {' '.join(_RESTART_ARGV)}")

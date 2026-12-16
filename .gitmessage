@@ -1,143 +1,69 @@
-# type: 主旨
+# type: [Task X.Y.Z ]摘要
 # |<---- 使用最多 50 個字元 ---->|
 
 
-# 說明為何需要這次變更
-# |<---- 盡量每行不超過 72 個字元 ---->|
+# 為什麼改，並逐檔條列變更
+# |<---- 每行盡量不超過 72 個字元 ---->|
+# - 檔案路徑: 改了什麼
 
 
-# 提供相關 issue 或其他連結:
-# Issue #
+# Footer（可省略）: Closes #123 / Related: #789 / BREAKING CHANGE: 說明
 
-
-# --- COMMIT END ---
 # ============================================================
 # Commit Message 規範
 # ============================================================
 #
-# Type 可以是下列其中之一:
-#    feat     - 新功能 (feature)
-#    fix      - 錯誤修正 (bug fix)
-#    docs     - 文件更新 (documentation)
-#    style    - 格式調整，不影響程式碼邏輯 (formatting, missing semicolons, etc.)
-#    refactor - 重構程式碼 (refactoring production code)
-#    perf     - 效能優化 (performance improvement)
-#    test     - 新增或修改測試 (adding or refactoring tests)
-#    build    - 建置系統或外部依賴變更 (build system, dependencies)
-#    ci       - CI 配置檔案和腳本變更 (CI configuration files and scripts)
-#    chore    - 其他不修改程式碼或測試的變更 (updating grunt tasks, etc.)
-#    revert   - 還原先前的 commit (reverting a previous commit)
+# type（一律小寫，一個 commit 只放一種）:
+#    feat     - 新功能
+#    fix      - 錯誤修正
+#    docs     - 文件更新
+#    style    - 格式調整，不影響程式邏輯
+#    refactor - 重構，不改變行為
+#    perf     - 效能優化
+#    test     - 新增或修改測試
+#    build    - 建置系統或依賴變更
+#    ci       - CI 設定與腳本變更
+#    chore    - 其他不動到程式碼或測試的變更
+#    revert   - 還原先前的 commit
 #
 # --------------------
-# Scope 範圍 (依專案調整):
-#    controller - 控制器核心邏輯
-#    init       - 初始化相關
-#    control    - 裝置控制功能
-#    status     - 狀態顯示功能
-#    monitoring - 監控功能
-#    cli        - 命令列介面
-#    gui        - 圖形介面
-#    config     - 設定功能
-#    docs       - 文件
-#    test       - 測試
-#    archive    - 歷史封存文件歸檔
-#    deps       - 依賴管理
+# 主旨:
+#    ✓ 台灣繁體中文，祈使句："新增" 而非 "已新增"、"新增了"
+#    ✓ type 後直接接「: 」，不加 (scope)
+#    ✓ 有對應任務時先寫 Task X.Y.Z，再寫摘要
+#    ✓ 結尾不加句號
+#    ✓ 不同 type 的變更請拆成多個 commit
 #
 # --------------------
-# 主旨 (Subject) 撰寫規則:
-#    ✓ 使用台灣繁體中文
-#    ✓ 使用祈使句，現在式: "新增" 不是 "已新增" 或 "新增了"
-#    ✓ 第一個字不要大寫 (除非是專有名詞)
-#    ✓ 結尾不要加句號 (.)
-#    ✓ 清楚且有邏輯性的描述做了什麼改變
-#    ✓ 【重要】type 後面直接接冒號與空格，不加 (scope) 括號
-#    ✓ 【重要】冒號後先寫 Task X.Y.Z（若有對應任務），再寫版本變更摘要
-#      格式: type: Task X.Y.Z 功能簡述，新增XXX / 修改XXX / 修正XXX
-#      若無對應任務直接寫摘要: type: 更新XXX，修正XXX
-#    ✓ 多筆不同 type 的變更用分號分隔寫在同一行（50字以內）
-#      或拆成多個 commit（推薦）
+# Body（必填）:
+#    ✓ 先說明「為什麼」改，再逐檔條列實際變更
+#    ✓ 不可只寫「詳見 XXX.md」，至少要有一行摘要
+#    ✓ 詳細背景、動機、技術細節寫入 docs/CHANGELOG.md
 #
 # --------------------
-# Body 內文撰寫建議:
-#    ✓ 說明「為什麼」做這個改變，而不只是「做了什麼」
-#    ✓ 【強制】Body 必須條列本次各檔案的實際變更內容（精簡摘要）
-#      格式建議：
-#        - web/app.py: 說明改了什麼（e.g. formatTime 改用 datetime 直接格式化）
-#        - app.js: 說明改了什麼（e.g. doConnect 加 connecting 旗標防重複點擊）
-#    ✓ 【強制】不可只寫「詳見 XXX.md」或「參照文件」，至少要有一行摘要
-#    ✓ 更詳細的背景說明、動機、技術細節請寫入 docs/CHANGELOG.md
-#    ✓ 如果有破壞性變更，在 Body 開頭加上 "BREAKING CHANGE:"
-#    ✓ 可以使用項目符號 (-)
-#    ✓ 每行盡量不超過 72 字元
+# Footer:
+#    ✓ 關閉 Issue: Closes #123 / Fixes #456
+#    ✓ 相關 PR: Related: #789
+#    ✓ 破壞性變更: BREAKING CHANGE: 說明
 #
 # --------------------
-# Footer 頁腳:
-#    ✓ 關閉 Issue: "Closes #123" 或 "Fixes #456"
-#    ✓ 破壞性變更: "BREAKING CHANGE: 說明"
-#    ✓ 相關 PR: "Related: #789"
+# 範例:
 #
-# --------------------
-# 範例 Examples:
+#    feat: Task 1.2.3 新增使用者登入頁面
 #
-# Task 功能實作（含相關修正）:
-#    feat: Task 4.2.1 左側導覽列骨架，新增 sidebar 頁面切換與 CSS 版面
+#    登入流程缺少前端頁面，使用者無法登入
+#    - src/pages/Login.tsx: 新增登入表單與欄位驗證
+#    - src/router.ts: 加入 /login 路由
 #
-# 修正同一任務的 bug:
-#    fix: Task 4.2.1 清除 index.html 殘留舊 HTML，修正 Vue 雙重 mount
+#    Closes #42
 #
-# 文件更新:
-#    docs: 變更 TODO.md，將 4.2 工作流程順序更新為 4.2.1~4.2.4 正式編號
+#    ---
 #
-# 多項變更（主旨內用分號分隔）:
-#    feat: Task 4.2.2 通道設定頁，新增額定電流 UI；fix: no-cache headers
+#    feat: 重新設計 API 介面
 #
-# 錯誤修正（帶說明）:
-#    fix: 修正電壓讀取錯誤
+#    舊端點命名不一致，難以擴充
+#    - api/routes.py: 端點從 /api/v1 改為 /api/v2
 #
-#    修正了 read_voltage() 函數的 byte 順序問題，
-#    原本使用 big-endian 應改為 little-endian。
-#
-# 重構程式碼:
-#    refactor: 重構初始化流程以提升可讀性
-#
-#    - 將初始化步驟拆分為獨立函數
-#    - 新增錯誤處理機制
-#    - 改善日誌輸出格式
-#
-# 文件更新（單純更新文件）:
-#    docs: 更新 README 安裝說明
-#
-#    - 新增 Python 3.11 環境要求
-#    - 更新依賴套件版本
-#    - 補充故障排除章節
-#
-# 破壞性變更:
-#    feat(api): 重新設計 API 介面
-#    
-#    BREAKING CHANGE: API 端點從 /api/v1 改為 /api/v2
-#    舊版 API 將在 2025-12-31 後停止支援
-#    
-#    Closes #100
-#
-# --------------------
-# Git 配置:
-#
-# 設定此檔案為 commit message 模板:
-#    git config commit.template .gitmessage
-#
-# 設定全域模板 (適用所有專案):
-#    git config --global commit.template ~/.gitmessage
-#
-# --------------------
-# 多倉庫推送設定:
-#
-# 本專案推送到兩個倉庫:
-#    origin   - https://cFuuu@github.com/cFuuu/Caparoc.git (Personal, public)
-#    harry   - https://HarryChiuu@github.com/HarryChiuu/Caparoc.git (Organization, public)
-#
-# 推送指令:
-#    git push origin main  # 推送到個人倉庫
-#    git push harry main   # 推送到公司倉庫
-#    git pushall main      # 同時推送到兩個倉庫（使用 alias）
+#    BREAKING CHANGE: 舊版 /api/v1 將在 [日期] 後停止支援
 #
 # ============================================================
